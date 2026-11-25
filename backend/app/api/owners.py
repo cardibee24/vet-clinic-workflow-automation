@@ -1,10 +1,11 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user
+from app.core.deps import Actor, get_actor
+from app.core.rate_limit import public_rate_limit
 from app.db.session import get_db
 from app.models.invoice import Invoice
 from app.models.owner import Owner
@@ -19,6 +20,7 @@ from app.schemas.owner import (
     PublicPetSummary,
 )
 from app.schemas.pet import PetCreate, PetOut
+from app.services.audit import diff, record_audit
 
 router = APIRouter()
 
@@ -34,7 +36,7 @@ def _get_owner_or_404(db: Session, owner_id: uuid.UUID) -> Owner:
 def create_owner(
     body: OwnerCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Owner:
     owner = Owner(**body.model_dump())
     db.add(owner)
@@ -45,7 +47,7 @@ def create_owner(
 @router.get("", response_model=list[OwnerOut])
 def list_owners(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> list[Owner]:
     stmt = select(Owner).order_by(Owner.last_name, Owner.first_name)
     return list(db.execute(stmt).scalars().all())
@@ -54,19 +56,24 @@ def list_owners(
 @router.get("/lookup", response_model=list[PublicOwnerLookupResult])
 def lookup_owners_by_phone(
     phone: str,
+    last_name: str,
     db: Session = Depends(get_db),
+    _: None = Depends(public_rate_limit),
 ) -> list[PublicOwnerLookupResult]:
-    """Public: lets a client find themselves by exact phone number for self-check-in.
+    """Public: lets a client find themselves for self-check-in.
 
-    Exact match only (no partial/fuzzy search) so this can't be used to browse
-    or scrape the clinic's client list - you have to already know the phone
-    number to get a hit.
+    Needs BOTH the exact phone number and the owner's last name (case-insensitive),
+    so knowing a phone number alone doesn't reveal who lives there or their pets'
+    names. Rate limited per IP. Exact match only - no partial/fuzzy search.
     """
     phone = phone.strip()
-    if not phone:
+    last_name = last_name.strip().lower()
+    if not phone or not last_name:
         return []
 
-    owners = db.execute(select(Owner).where(Owner.phone == phone)).scalars().all()
+    owners = db.execute(
+        select(Owner).where(Owner.phone == phone, func.lower(Owner.last_name) == last_name)
+    ).scalars().all()
     results = []
     for owner in owners:
         pets = db.execute(select(Pet).where(Pet.owner_id == owner.id)).scalars().all()
@@ -85,7 +92,7 @@ def lookup_owners_by_phone(
 def get_owner(
     owner_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> OwnerWithPets:
     owner = _get_owner_or_404(db, owner_id)
     pets = db.execute(select(Pet).where(Pet.owner_id == owner.id)).scalars().all()
@@ -97,7 +104,7 @@ def add_pet(
     owner_id: uuid.UUID,
     body: PetCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Pet:
     owner = _get_owner_or_404(db, owner_id)
     pet = Pet(owner_id=owner.id, **body.model_dump())
@@ -111,11 +118,15 @@ def update_owner(
     owner_id: uuid.UUID,
     body: OwnerUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Owner:
     owner = _get_owner_or_404(db, owner_id)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    changes = diff(owner, updates)
+    for field, value in updates.items():
         setattr(owner, field, value)
+    if changes:
+        record_audit(db, current_user, "update", "owner", owner.id, changes)
     db.flush()
     return owner
 
@@ -124,7 +135,7 @@ def update_owner(
 def delete_owner(
     owner_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> None:
     owner = _get_owner_or_404(db, owner_id)
 
@@ -136,5 +147,9 @@ def delete_owner(
             detail="Cannot delete an owner with existing pets or invoices",
         )
 
+    record_audit(
+        db, current_user, "delete", "owner", owner.id,
+        {"name": f"{owner.first_name} {owner.last_name}"},
+    )
     db.delete(owner)
     db.flush()

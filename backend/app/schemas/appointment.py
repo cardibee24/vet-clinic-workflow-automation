@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.appointment import AppointmentReason, AppointmentStatus
 
@@ -22,6 +22,9 @@ class AppointmentOut(BaseModel):
     reason: AppointmentReason | None
     checked_in_at: datetime | None
     ticket_number: int | None
+    temperature_c: float | None
+    weight_kg: float | None
+    precheck_notes: str | None
     visit_notes: str | None
     prescription: str | None
 
@@ -43,8 +46,16 @@ class AppointmentNotesUpdate(BaseModel):
     prescription: str | None = None
 
 
+class AppointmentPrecheckUpdate(BaseModel):
+    temperature_c: float | None = Field(default=None, ge=30, le=45)
+    weight_kg: float | None = Field(default=None, gt=0, le=250)
+    precheck_notes: str | None = None
+
+
 class SelfCheckInRequest(BaseModel):
     pet_id: uuid.UUID
+    # Second factor: must match the pet owner's last name (case-insensitive).
+    last_name: str
     reason: AppointmentReason | None = None
 
 

@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import appointments, assistant, auth, health, invoices, knowledge, owners, pets, triage
+from app.api import appointments, assistant, audit, auth, health, invoices, knowledge, owners, pets, staff, triage
 from app.config import get_settings
 from app.logging_config import configure_logging
 
@@ -14,15 +14,32 @@ logger = logging.getLogger("app.request")
 
 settings = get_settings()
 
-app = FastAPI(title=settings.PROJECT_NAME)
+_is_prod = settings.ENVIRONMENT == "production"
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None,
+    openapi_url=None if _is_prod else "/openapi.json",
+)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if _is_prod:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.middleware("http")
@@ -67,6 +84,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 app.include_router(health.router, prefix="/api")
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+app.include_router(staff.router, prefix="/api/staff", tags=["staff"])
+app.include_router(audit.router, prefix="/api/audit-logs", tags=["audit"])
 app.include_router(owners.router, prefix="/api/owners", tags=["owners"])
 app.include_router(pets.router, prefix="/api/pets", tags=["pets"])
 app.include_router(appointments.router, prefix="/api/appointments", tags=["appointments"])

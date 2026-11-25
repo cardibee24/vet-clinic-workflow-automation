@@ -16,13 +16,6 @@ services:
       timeout: 3s
       retries: 5
 
-  redis:
-    image: redis:7-alpine
-    container_name: vet-clinic-redis
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    # Placeholder only - no Celery broker/backend wired up yet.
-
   backend:
     build: ./backend
     container_name: vet-clinic-backend

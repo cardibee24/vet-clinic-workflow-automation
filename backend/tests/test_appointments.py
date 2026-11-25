@@ -325,7 +325,7 @@ def test_check_in_sets_checked_in_at(client, auth_headers, pet):
 
 
 def test_self_check_in_creates_checked_in_appointment(client, pet):
-    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id), "reason": "checkup"})
+    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id), "last_name": "Doe", "reason": "checkup"})
     assert response.status_code == 201
     body = response.json()
     assert body["pet_id"] == str(pet.id)
@@ -335,17 +335,17 @@ def test_self_check_in_creates_checked_in_appointment(client, pet):
 
 
 def test_self_check_in_does_not_require_auth(client, pet):
-    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id)})
+    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id), "last_name": "Doe"})
     assert response.status_code == 201
 
 
 def test_self_check_in_rejects_nonexistent_pet(client):
-    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(uuid.uuid4())})
+    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(uuid.uuid4()), "last_name": "Doe"})
     assert response.status_code == 404
 
 
 def test_self_check_in_appears_in_queue(client, auth_headers, pet):
-    create = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id)})
+    create = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id), "last_name": "Doe"})
     appointment_id = create.json()["id"]
 
     response = client.get("/api/appointments/queue", headers=auth_headers)
@@ -475,7 +475,7 @@ def test_ticket_numbers_increment_across_check_ins(client, auth_headers, pet, pe
 
 
 def test_self_check_in_assigns_ticket_number(client, pet):
-    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id)})
+    response = client.post("/api/appointments/self-check-in", json={"pet_id": str(pet.id), "last_name": "Doe"})
     assert response.json()["ticket_number"] == 1
 
 

@@ -32,4 +32,6 @@ def triage(
         reasoning=result["reasoning"],
         needs_more_info=result["needs_more_info"],
         follow_up_question=result["follow_up_question"],
+        red_flags=result.get("red_flags", []),
+        source=result.get("source", "ai"),
     )

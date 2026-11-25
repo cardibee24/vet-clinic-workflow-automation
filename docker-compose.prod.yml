@@ -1,0 +1,68 @@
+# Production overlay. Use together with the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# What it changes vs. local dev:
+#   - Caddy terminates HTTPS (automatic Let's Encrypt certificates) and is the ONLY
+#     published service; Postgres, backend and frontend are no longer reachable
+#     from outside the compose network.
+#   - Backend runs with ENVIRONMENT=production (refuses the default JWT secret and
+#     non-https CORS origins, hides /docs, sends HSTS).
+#   - A backup sidecar dumps the database nightly (see ops/backup.sh).
+#
+# Required in the root .env: CLINIC_DOMAIN, POSTGRES_PASSWORD (not the default).
+# Required in backend/.env: JWT_SECRET_KEY, BACKEND_CORS_ORIGINS=["https://<CLINIC_DOMAIN>"],
+# CLINIC_TIMEZONE, and DATABASE_URL is overridden below.
+
+services:
+  postgres:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+
+  frontend:
+    ports: !reset []
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: vet-clinic-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CLINIC_DOMAIN: ${CLINIC_DOMAIN:?set CLINIC_DOMAIN in the root .env}
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+  backup:
+    image: pgvector/pgvector:pg16
+    container_name: vet-clinic-backup
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/ops/backup.sh", "loop"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-vetclinic}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set a real POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-vetclinic}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    volumes:
+      - ./ops:/ops:ro
+      # Bind mount so dumps land on the host, where they can be copied off-machine.
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

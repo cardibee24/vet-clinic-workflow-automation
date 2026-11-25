@@ -172,7 +172,7 @@ def test_lookup_owner_by_phone_requires_no_auth(client, auth_headers):
     owner_id = create.json()["id"]
     client.post(f"/api/owners/{owner_id}/pets", json={"name": "Rex", "species": "dog"}, headers=auth_headers)
 
-    response = client.get("/api/owners/lookup", params={"phone": "555-0100-lookup"})
+    response = client.get("/api/owners/lookup", params={"phone": "555-0100-lookup", "last_name": "walker"})
     assert response.status_code == 200
     body = response.json()
     assert len(body) == 1
@@ -195,7 +195,7 @@ def test_lookup_owner_by_phone_omits_contact_info(client, auth_headers):
     )
     owner_id = create.json()["id"]
 
-    response = client.get("/api/owners/lookup", params={"phone": "555-0101-lookup"})
+    response = client.get("/api/owners/lookup", params={"phone": "555-0101-lookup", "last_name": "Walker"})
     assert response.status_code == 200
     body = response.json()[0]
     assert body["owner_id"] == owner_id
@@ -204,12 +204,12 @@ def test_lookup_owner_by_phone_omits_contact_info(client, auth_headers):
 
 
 def test_lookup_owner_by_phone_no_match_returns_empty(client):
-    response = client.get("/api/owners/lookup", params={"phone": "555-0102-no-such-number"})
+    response = client.get("/api/owners/lookup", params={"phone": "555-0102-no-such-number", "last_name": "Walker"})
     assert response.status_code == 200
     assert response.json() == []
 
 
 def test_lookup_owner_by_phone_blank_returns_empty(client):
-    response = client.get("/api/owners/lookup", params={"phone": "   "})
+    response = client.get("/api/owners/lookup", params={"phone": "   ", "last_name": "Walker"})
     assert response.status_code == 200
     assert response.json() == []

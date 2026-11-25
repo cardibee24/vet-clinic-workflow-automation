@@ -19,3 +19,6 @@ dist/
 # Editors
 .vscode/
 .idea/
+
+# Database dumps
+backups/

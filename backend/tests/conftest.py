@@ -2,10 +2,20 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from app.core.rate_limit import reset_rate_limits
 from app.core.security import hash_password
 from app.db.session import engine, get_db
 from app.main import app
+from app.models.staff import StaffMember
 from app.models.user import User, UserRole
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    # Every test logs in from the same fake IP; without this the login limiter would trip.
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
 
 
 @pytest.fixture()
@@ -33,14 +43,32 @@ def client(db_session):
     return TestClient(app)
 
 
-@pytest.fixture()
-def user(db_session):
-    obj = User(
-        email="vet@example.com",
-        hashed_password=hash_password("hunter2"),
-        full_name="Dr. Vet",
-        role=UserRole.VET,
-    )
+def _make_user(db_session, email, role, name):
+    obj = User(email=email, hashed_password=hash_password("hunter2"), full_name=name, role=role)
     db_session.add(obj)
     db_session.flush()
     return obj
+
+
+def login_headers(client, user):
+    login = client.post("/api/auth/login", json={"email": user.email, "password": "hunter2"})
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+@pytest.fixture()
+def user(db_session):
+    """The device login used by tests (every login has full vet access)."""
+    return _make_user(db_session, "vet@example.com", UserRole.VET, "Front Desk")
+
+
+def make_staff(db_session, name):
+    obj = StaffMember(name=name)
+    db_session.add(obj)
+    db_session.flush()
+    return obj
+
+
+def working_as_headers(client, base_headers, staff):
+    r = client.post("/api/auth/working-as", json={"staff_id": str(staff.id)}, headers=base_headers)
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}

@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { GlobalSearch } from "./GlobalSearch";
+import { WorkingAs } from "./WorkingAs";
 
 export function Layout() {
   const { state, logout } = useAuth();
@@ -30,9 +31,20 @@ export function Layout() {
         <NavLink to="/assistant" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Assistant
         </NavLink>
+        <NavLink to="/staff" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Staff
+        </NavLink>
+        <NavLink to="/audit" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Audit
+        </NavLink>
         <span className="spacer" />
         <GlobalSearch />
-        {user && <span className="muted">{user.full_name}</span>}
+        <WorkingAs />
+        {user && (
+          <NavLink to="/account/password" className="muted" title="Change password">
+            {user.full_name}
+          </NavLink>
+        )}
         <button type="button" className="secondary" onClick={logout}>
           Log out
         </button>

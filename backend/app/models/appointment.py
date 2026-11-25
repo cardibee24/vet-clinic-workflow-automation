@@ -1,8 +1,8 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Enum, ForeignKey
+from sqlalchemy import Enum, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base_class import Base
@@ -31,6 +31,16 @@ class AppointmentReason(str, enum.Enum):
 class Appointment(Base, UUIDPKMixin, TimestampMixin):
     __tablename__ = "appointments"
 
+    __table_args__ = (
+        Index(
+            "uq_appointments_ticket_day_number",
+            "ticket_day",
+            "ticket_number",
+            unique=True,
+            postgresql_where=text("ticket_number IS NOT NULL"),
+        ),
+    )
+
     pet_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pets.id"), nullable=False, index=True)
     assigned_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     scheduled_at: Mapped[datetime] = mapped_column(nullable=False)
@@ -58,5 +68,12 @@ class Appointment(Base, UUIDPKMixin, TimestampMixin):
     # each day (see _assign_ticket_number in api/appointments.py), so it's only
     # meaningful together with checked_in_at's date, not unique on its own.
     ticket_number: Mapped[int | None] = mapped_column(nullable=True)
+    # Clinic-local calendar day of check-in. (ticket_day, ticket_number) is unique,
+    # so two simultaneous check-ins can never share a ticket number.
+    ticket_day: Mapped[date | None] = mapped_column(nullable=True)
+    # Assistant pre-check, separate from the vet's visit notes.
+    temperature_c: Mapped[float | None] = mapped_column(nullable=True)
+    weight_kg: Mapped[float | None] = mapped_column(nullable=True)
+    precheck_notes: Mapped[str | None] = mapped_column(nullable=True)
     visit_notes: Mapped[str | None] = mapped_column(nullable=True)
     prescription: Mapped[str | None] = mapped_column(nullable=True)

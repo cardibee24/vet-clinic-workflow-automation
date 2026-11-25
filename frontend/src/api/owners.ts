@@ -79,7 +79,7 @@ export interface PublicOwnerLookupResult {
   pets: PublicPetSummary[];
 }
 
-/** Public: no auth required, used by clients finding themselves for self-check-in. */
-export function lookupOwnersByPhone(phone: string): Promise<PublicOwnerLookupResult[]> {
-  return apiFetch(`/api/owners/lookup?phone=${encodeURIComponent(phone)}`);
+/** Public: no auth required, used by clients finding themselves for self-check-in. Needs phone AND last name. */
+export function lookupOwnersByPhone(phone: string, lastName: string): Promise<PublicOwnerLookupResult[]> {
+  return apiFetch(`/api/owners/lookup?phone=${encodeURIComponent(phone)}&last_name=${encodeURIComponent(lastName)}`);
 }

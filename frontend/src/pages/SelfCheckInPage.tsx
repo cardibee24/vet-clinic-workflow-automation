@@ -7,6 +7,7 @@ export function SelfCheckInPage() {
   const navigate = useNavigate();
 
   const [phone, setPhone] = useState("");
+  const [lastName, setLastName] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -21,7 +22,7 @@ export function SelfCheckInPage() {
     setSearching(true);
     setSearchError(null);
     try {
-      const results = await lookupOwnersByPhone(phone);
+      const results = await lookupOwnersByPhone(phone, lastName);
       setMatches(results);
       setSearched(true);
     } catch (err) {
@@ -35,6 +36,7 @@ export function SelfCheckInPage() {
     setSearched(false);
     setMatches([]);
     setPhone("");
+    setLastName("");
     setReason("");
     setCheckInError(null);
   }
@@ -43,7 +45,7 @@ export function SelfCheckInPage() {
     setCheckingInPetId(petId);
     setCheckInError(null);
     try {
-      const appointment = await selfCheckIn({ pet_id: petId, reason: reason || undefined });
+      const appointment = await selfCheckIn({ pet_id: petId, last_name: lastName, reason: reason || undefined });
       navigate(`/check-queue/${appointment.id}`);
     } catch (err) {
       setCheckInError(err instanceof Error ? err.message : "Failed to check in");
@@ -70,6 +72,10 @@ export function SelfCheckInPage() {
               required
             />
           </div>
+          <div className="field">
+            <label htmlFor="last-name">Last name on file</label>
+            <input id="last-name" value={lastName} onChange={(e) => setLastName(e.target.value)} required />
+          </div>
           <button type="submit" disabled={searching} style={{ marginTop: 12 }}>
             {searching ? "Looking..." : "Find me"}
           </button>
@@ -79,10 +85,10 @@ export function SelfCheckInPage() {
 
       {searched && matches.length === 0 && (
         <div className="card">
-          <p>We couldn't find you with that number.</p>
+          <p>We couldn't find you with that phone number and last name.</p>
           <p className="muted">Please check in with the front desk instead.</p>
           <button type="button" className="secondary" style={{ marginTop: 12 }} onClick={startOver}>
-            Try a different number
+            Try again
           </button>
         </div>
       )}

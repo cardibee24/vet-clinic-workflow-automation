@@ -37,6 +37,9 @@ export interface Appointment {
   reason: AppointmentReason | null;
   checked_in_at: string | null;
   ticket_number: number | null;
+  temperature_c: number | null;
+  weight_kg: number | null;
+  precheck_notes: string | null;
   visit_notes: string | null;
   prescription: string | null;
 }
@@ -97,6 +100,20 @@ export function updateAppointment(
   return apiFetch(`/api/appointments/${appointmentId}`, { method: "PATCH", token, body });
 }
 
+export interface PrecheckInput {
+  temperature_c: number | null;
+  weight_kg: number | null;
+  precheck_notes: string | null;
+}
+
+export function updateAppointmentPrecheck(
+  token: string,
+  appointmentId: string,
+  body: PrecheckInput,
+): Promise<Appointment> {
+  return apiFetch(`/api/appointments/${appointmentId}/precheck`, { method: "PATCH", token, body });
+}
+
 export function updateAppointmentNotes(
   token: string,
   appointmentId: string,
@@ -143,6 +160,7 @@ export function getQueueStatusByTicket(ticketNumber: number): Promise<Appointmen
 
 export interface SelfCheckInInput {
   pet_id: string;
+  last_name: string;
   reason?: AppointmentReason;
 }
 

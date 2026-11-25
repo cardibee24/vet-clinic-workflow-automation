@@ -16,6 +16,9 @@ import { QueuePage } from "./pages/QueuePage";
 import { AssistantPage } from "./pages/AssistantPage";
 import { CheckQueuePage } from "./pages/CheckQueuePage";
 import { SelfCheckInPage } from "./pages/SelfCheckInPage";
+import { StaffPage } from "./pages/StaffPage";
+import { AuditLogPage } from "./pages/AuditLogPage";
+import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 
 function App() {
   return (
@@ -40,6 +43,9 @@ function App() {
               <Route path="invoices/:invoiceId" element={<InvoiceDetailPage />} />
               <Route path="queue" element={<QueuePage />} />
               <Route path="assistant" element={<AssistantPage />} />
+              <Route path="account/password" element={<ChangePasswordPage />} />
+              <Route path="staff" element={<StaffPage />} />
+              <Route path="audit" element={<AuditLogPage />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -8,6 +8,7 @@ import {
   getAppointmentInvoice,
   updateAppointment,
   updateAppointmentNotes,
+  updateAppointmentPrecheck,
   updateAppointmentStatus,
   type AppointmentReason,
   type AppointmentStatus,
@@ -59,10 +60,18 @@ export function AppointmentDetailPage() {
   const [savingNotes, setSavingNotes] = useState(false);
   const notesLoadedForId = useRef<string | null>(null);
 
+  const [temperatureDraft, setTemperatureDraft] = useState("");
+  const [weightDraft, setWeightDraft] = useState("");
+  const [precheckNotesDraft, setPrecheckNotesDraft] = useState("");
+  const [savingPrecheck, setSavingPrecheck] = useState(false);
+
   useEffect(() => {
     if (appointment && notesLoadedForId.current !== appointment.id) {
       setNotesDraft(appointment.visit_notes ?? "");
       setPrescriptionDraft(appointment.prescription ?? "");
+      setTemperatureDraft(appointment.temperature_c?.toString() ?? "");
+      setWeightDraft(appointment.weight_kg?.toString() ?? "");
+      setPrecheckNotesDraft(appointment.precheck_notes ?? "");
       notesLoadedForId.current = appointment.id;
     }
   }, [appointment]);
@@ -101,6 +110,24 @@ export function AppointmentDetailPage() {
       setActionError(err instanceof Error ? err.message : "Failed to update appointment");
     } finally {
       setSavingEdit(false);
+    }
+  }
+
+  async function savePrecheck() {
+    if (!appointmentId) return;
+    setSavingPrecheck(true);
+    setActionError(null);
+    try {
+      await updateAppointmentPrecheck(token, appointmentId, {
+        temperature_c: temperatureDraft.trim() === "" ? null : Number(temperatureDraft),
+        weight_kg: weightDraft.trim() === "" ? null : Number(weightDraft),
+        precheck_notes: precheckNotesDraft.trim() === "" ? null : precheckNotesDraft,
+      });
+      refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to save pre-check");
+    } finally {
+      setSavingPrecheck(false);
     }
   }
 
@@ -239,6 +266,49 @@ export function AppointmentDetailPage() {
           )}
         </div>
       )}
+
+      <div className="card" style={{ marginTop: 24 }}>
+        <h3>Pre-check</h3>
+        <p className="muted">Before the vet comes in: temperature, weight and what the owner reports.</p>
+        <div className="field">
+          <label htmlFor="temperature">Temperature (&deg;C)</label>
+          <input
+            id="temperature"
+            type="number"
+            step="0.1"
+            min="30"
+            max="45"
+            value={temperatureDraft}
+            onChange={(e) => setTemperatureDraft(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ marginTop: 12 }}>
+          <label htmlFor="weight">Weight (kg)</label>
+          <input
+            id="weight"
+            type="number"
+            step="0.1"
+            min="0"
+            value={weightDraft}
+            onChange={(e) => setWeightDraft(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ marginTop: 12 }}>
+          <label htmlFor="precheck_notes">What the owner reports</label>
+          <textarea
+            id="precheck_notes"
+            rows={3}
+            value={precheckNotesDraft}
+            onChange={(e) => setPrecheckNotesDraft(e.target.value)}
+            placeholder="e.g. Limping since Monday, eating normally"
+          />
+        </div>
+        <div className="actions" style={{ marginTop: 12 }}>
+          <button type="button" disabled={savingPrecheck} onClick={savePrecheck}>
+            {savingPrecheck ? "Saving..." : "Save pre-check"}
+          </button>
+        </div>
+      </div>
 
       <div className="card" style={{ marginTop: 24 }}>
         <h3>Visit notes</h3>

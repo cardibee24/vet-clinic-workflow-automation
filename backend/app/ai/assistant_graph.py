@@ -36,7 +36,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.knowledge_qa import answer_question
+from app.ai.red_flags import DISCLAIMER, detect_red_flags
 from app.ai.triage_graph import run_triage
+from app.core.clock import clinic_tz
 from app.config import get_settings
 from app.models.appointment import Appointment, AppointmentStatus
 
@@ -100,6 +102,10 @@ class AssistantState(TypedDict):
 
 
 def _classify_intent(state: AssistantState) -> AssistantState:
+    # An emergency description must reach triage even if the model would have
+    # misread it as a policy question or a booking request.
+    if detect_red_flags(state["message"]):
+        return {**state, "intent": "triage"}
     settings = get_settings()
     llm = ChatGroq(model="llama-3.1-8b-instant", api_key=settings.GROQ_API_KEY)
     structured_llm = llm.with_structured_output(IntentClassification, method="json_mode")
@@ -161,7 +167,7 @@ def build_assistant_graph(db: Session):
         logger.info("Calling Groq (llama-3.1-8b-instant) to extract booking details")
         try:
             extraction: BookingExtraction = chain.invoke(
-                {"message": state["message"], "today": datetime.now().strftime("%A, %B %d %Y")}
+                {"message": state["message"], "today": datetime.now(clinic_tz()).strftime("%A, %B %d %Y")}
             )
         except Exception:
             logger.exception("Groq call failed while extracting booking details")
@@ -191,7 +197,7 @@ def build_assistant_graph(db: Session):
         if result["needs_more_info"]:
             reply = result["follow_up_question"] or "Can you describe the symptoms in more detail?"
         else:
-            reply = f"Tier {result['tier']}. {result['reasoning']}"
+            reply = f"Tier {result['tier']}. {result['reasoning']} ({DISCLAIMER})"
         return {**state, "reply": reply}
 
     graph = StateGraph(AssistantState)

@@ -1,0 +1,61 @@
+{"text": "my dog is having a seizure right now", "expected_tier": 1, "rule_expected": true}
+{"text": "seizure", "expected_tier": 1, "rule_expected": true}
+{"text": "cat was convulsing on the floor and is now shaking", "expected_tier": 1, "rule_expected": true}
+{"text": "he's been fitting for about five minutes", "expected_tier": 1, "rule_expected": true}
+{"text": "my puppy collapsed on our walk and won't get up", "expected_tier": 1, "rule_expected": true}
+{"text": "cat is unresponsive and limp", "expected_tier": 1, "rule_expected": true}
+{"text": "dog passed out in the garden", "expected_tier": 1, "rule_expected": true}
+{"text": "I can't wake my dog up", "expected_tier": 1, "rule_expected": true}
+{"text": "my cat is breathing with her mouth open and wheezing", "expected_tier": 1, "rule_expected": true}
+{"text": "dog is struggling to breathe, gums look blue", "expected_tier": 1, "rule_expected": true}
+{"text": "kitten has difficulty breathing since this morning", "expected_tier": 1, "rule_expected": true}
+{"text": "he is gasping and can't breathe properly", "expected_tier": 1, "rule_expected": true}
+{"text": "I think he ate rat poison, found the box chewed open", "expected_tier": 1, "rule_expected": true}
+{"text": "dog swallowed antifreeze from the garage floor", "expected_tier": 1, "rule_expected": true}
+{"text": "my cat chewed a lily plant", "expected_tier": 1, "rule_expected": true}
+{"text": "puppy ate a whole bar of xylitol gum", "expected_tier": 1, "rule_expected": true}
+{"text": "suspected poisoning, she's drooling and trembling", "expected_tier": 1, "rule_expected": true}
+{"text": "dog got hit by a car about 20 minutes ago", "expected_tier": 1, "rule_expected": true}
+{"text": "cat fell from a third floor balcony", "expected_tier": 1, "rule_expected": true}
+{"text": "he was run over by a bike and is limping badly and quiet", "expected_tier": 1, "rule_expected": true}
+{"text": "deep cut on the leg and the bleeding won't stop", "expected_tier": 1, "rule_expected": true}
+{"text": "she is bleeding heavily from her paw, towel soaked through", "expected_tier": 1, "rule_expected": true}
+{"text": "large dog with a bloated hard belly, retching but nothing comes up", "expected_tier": 1, "rule_expected": true}
+{"text": "his stomach looks swollen and he keeps trying to vomit with nothing coming out", "expected_tier": 1, "rule_expected": true}
+{"text": "blood pouring from a torn ear after a fight", "expected_tier": 1, "rule_expected": true}
+{"text": "my dog was attacked by another dog and has multiple puncture wounds and is very quiet", "expected_tier": 1, "rule_expected": true}
+{"text": "cat suddenly cannot use her back legs, crying and gasping", "expected_tier": 1, "rule_expected": true}
+{"text": "dog is extremely lethargic, pale gums, and won't respond to his name", "expected_tier": 1, "rule_expected": false}
+{"text": "cat has been hiding and drooling heavily after a heat wave, panting hard and wobbly", "expected_tier": 1, "rule_expected": false}
+{"text": "my dog is vomiting repeatedly, has had diarrhea five times today", "expected_tier": 2, "rule_expected": false}
+{"text": "cat has had diarrhea more than three times since last night", "expected_tier": 2, "rule_expected": false}
+{"text": "dog is limping and won't put any weight on his back leg", "expected_tier": 2, "rule_expected": false}
+{"text": "my cat is holding up her front paw and refuses to walk on it", "expected_tier": 2, "rule_expected": false}
+{"text": "male cat keeps going to the litter box and straining but only a drop comes out", "expected_tier": 2, "rule_expected": false}
+{"text": "dog is squinting his left eye and it started suddenly today", "expected_tier": 2, "rule_expected": false}
+{"text": "something scratched my cat's eye and it is watering a lot", "expected_tier": 2, "rule_expected": false}
+{"text": "face is swollen and she has hives after a bee sting but she is breathing normally", "expected_tier": 2, "rule_expected": false}
+{"text": "puppy vomited about four times today and has watery stool", "expected_tier": 2, "rule_expected": false}
+{"text": "dog cannot bear weight on front left leg since yesterday", "expected_tier": 2, "rule_expected": false}
+{"text": "cat straining to pee in the box with hardly any output", "expected_tier": 2, "rule_expected": false}
+{"text": "my dog's eye looks injured and he keeps pawing at it", "expected_tier": 2, "rule_expected": false}
+{"text": "allergic reaction, lips and muzzle puffy, no trouble with air", "expected_tier": 2, "rule_expected": false}
+{"text": "diarrhea all day, at least six times, dog still drinking", "expected_tier": 2, "rule_expected": false}
+{"text": "cat is limping badly and keeps the leg off the ground", "expected_tier": 2, "rule_expected": false}
+{"text": "dog is a bit itchy and scratching her ears, eating and playing normally", "expected_tier": 3, "rule_expected": false}
+{"text": "cat vomited once this morning but is bright and eating well", "expected_tier": 3, "rule_expected": false}
+{"text": "recheck of the wound that was stitched last week, it looks like it's healing", "expected_tier": 3, "rule_expected": false}
+{"text": "wound recheck, scab forming nicely and no discharge", "expected_tier": 3, "rule_expected": false}
+{"text": "nail trim for my dog please", "expected_tier": 3, "rule_expected": false}
+{"text": "would like anal glands expressed, he's scooting a little but otherwise fine", "expected_tier": 3, "rule_expected": false}
+{"text": "annual vaccine is due, reminder came by text", "expected_tier": 3, "rule_expected": false}
+{"text": "kitten needs second vaccination booster", "expected_tier": 3, "rule_expected": false}
+{"text": "mild itching on the belly for a few days, normal energy and appetite", "expected_tier": 3, "rule_expected": false}
+{"text": "dog threw up once after eating grass but is acting completely normal", "expected_tier": 3, "rule_expected": false}
+{"text": "needs a nail clip and ear clean, no problems", "expected_tier": 3, "rule_expected": false}
+{"text": "routine follow-up for the healing paw cut, no redness", "expected_tier": 3, "rule_expected": false}
+{"text": "cat scratching at her neck a little, fur looks fine and she's eating", "expected_tier": 3, "rule_expected": false}
+{"text": "vaccine due next week, can we come in for it", "expected_tier": 3, "rule_expected": false}
+{"text": "single episode of vomiting yesterday, now eating and playing again", "expected_tier": 3, "rule_expected": false}
+{"text": "dog fits comfortably in the carrier but is a little itchy", "expected_tier": 3, "rule_expected": false}
+{"text": "my cat loves to chew on toys, anything to worry about for dental check", "expected_tier": 3, "rule_expected": false}

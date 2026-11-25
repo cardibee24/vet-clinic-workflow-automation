@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.ai.knowledge_qa import retrieve_chunks
+from app.ai.red_flags import detect_red_flags
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,8 @@ class TriageState(TypedDict):
     reasoning: str | None
     needs_more_info: bool
     follow_up_question: str | None
+    red_flags: list[str]
+    source: str  # "rules" when a deterministic red-flag rule decided, else "ai"
 
 
 def _check_description(state: TriageState) -> TriageState:
@@ -143,7 +146,27 @@ def build_triage_graph(db: Session):
 
 
 def run_triage(db: Session, symptoms: str) -> TriageState:
-    """Run the triage graph to completion for one submitted description."""
+    """Run triage for one submitted description.
+
+    Deterministic red-flag rules run first and force Tier 1 regardless of the
+    model - they also work with no API key/network and for descriptions too
+    short for the graph's vagueness check ("seizure"). Everything else goes
+    through the LLM graph. The output is decision support for staff to confirm.
+    """
+    flags = detect_red_flags(symptoms)
+    if flags:
+        logger.info("Triage red flags matched: %s", flags)
+        return {
+            "symptoms": symptoms,
+            "protocol_context": "",
+            "tier": 1,
+            "reasoning": "Red-flag rule matched: " + "; ".join(flags) + ". Tier 1 per clinic protocol.",
+            "needs_more_info": False,
+            "follow_up_question": None,
+            "red_flags": flags,
+            "source": "rules",
+        }
+
     graph = build_triage_graph(db)
     initial_state: TriageState = {
         "symptoms": symptoms,
@@ -152,5 +175,7 @@ def run_triage(db: Session, symptoms: str) -> TriageState:
         "reasoning": None,
         "needs_more_info": False,
         "follow_up_question": None,
+        "red_flags": [],
+        "source": "ai",
     }
     return graph.invoke(initial_state)

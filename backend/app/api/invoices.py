@@ -1,12 +1,12 @@
 import uuid
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.invoice_draft import draft_line_items
-from app.core.deps import get_current_user
+from app.core.clock import utc_now
+from app.core.deps import Actor, get_actor
 from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.invoice import Invoice, InvoiceLineItem, InvoiceStatus
@@ -25,6 +25,7 @@ from app.schemas.invoice import (
     LineItemOut,
     LineItemUpdate,
 )
+from app.services.audit import diff, record_audit
 from app.services.invoice_drafting import auto_draft_line_items, common_line_items, get_line_items
 
 router = APIRouter()
@@ -80,7 +81,7 @@ def _get_line_item_or_404(db: Session, invoice_id: uuid.UUID, line_item_id: uuid
 def create_invoice(
     body: InvoiceCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Invoice:
     _require_owner(db, body.owner_id)
     appointment = None
@@ -90,6 +91,7 @@ def create_invoice(
     invoice = Invoice(**body.model_dump())
     db.add(invoice)
     db.flush()
+    record_audit(db, current_user, "create", "invoice", invoice.id, {"owner_id": body.owner_id})
 
     if appointment is not None:
         auto_draft_line_items(db, invoice, appointment)
@@ -100,7 +102,7 @@ def create_invoice(
 @router.get("", response_model=list[InvoiceListOut])
 def list_invoices(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> list[InvoiceListOut]:
     stmt = select(Invoice).order_by(Invoice.created_at.desc())
     invoices = list(db.execute(stmt).scalars().all())
@@ -120,7 +122,7 @@ def list_invoices(
 @router.get("/common-line-items", response_model=list[CommonLineItem])
 def get_common_line_items(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> list[CommonLineItem]:
     """Most frequently used line-item descriptions, with their most commonly charged price, for quick-add."""
     return common_line_items(db)
@@ -130,7 +132,7 @@ def get_common_line_items(
 def draft_line_items_endpoint(
     body: DraftLineItemsRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> list[LineItemCreate]:
     """Propose invoice line items from free-text visit notes using an LLM.
 
@@ -151,7 +153,7 @@ def draft_line_items_endpoint(
 def get_invoice(
     invoice_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> InvoiceWithLineItems:
     invoice = _get_invoice_or_404(db, invoice_id)
     line_items = get_line_items(db, invoice.id)
@@ -162,7 +164,7 @@ def get_invoice(
 def retry_auto_draft_line_items(
     invoice_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> InvoiceWithLineItems:
     """Sync line items with the linked appointment's current vet notes.
 
@@ -189,7 +191,7 @@ def add_line_item(
     invoice_id: uuid.UUID,
     body: LineItemCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> InvoiceLineItem:
     invoice = _get_invoice_or_404(db, invoice_id)
     if invoice.status != InvoiceStatus.DRAFT:
@@ -201,6 +203,10 @@ def add_line_item(
     line_item = InvoiceLineItem(invoice_id=invoice.id, **body.model_dump())
     db.add(line_item)
     db.flush()
+    record_audit(
+        db, current_user, "add_line_item", "invoice", invoice.id,
+        {"description": body.description, "quantity": body.quantity, "unit_price_cents": body.unit_price_cents},
+    )
     return line_item
 
 
@@ -210,7 +216,7 @@ def update_line_item(
     line_item_id: uuid.UUID,
     body: LineItemUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> InvoiceLineItem:
     invoice = _get_invoice_or_404(db, invoice_id)
     if invoice.status != InvoiceStatus.DRAFT:
@@ -220,8 +226,12 @@ def update_line_item(
         )
 
     line_item = _get_line_item_or_404(db, invoice_id, line_item_id)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    changes = diff(line_item, updates)
+    for field, value in updates.items():
         setattr(line_item, field, value)
+    if changes:
+        record_audit(db, current_user, "update_line_item", "invoice", invoice.id, {"line_item_id": line_item.id, **changes})
     db.flush()
     return line_item
 
@@ -231,7 +241,7 @@ def delete_line_item(
     invoice_id: uuid.UUID,
     line_item_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> None:
     invoice = _get_invoice_or_404(db, invoice_id)
     if invoice.status != InvoiceStatus.DRAFT:
@@ -241,6 +251,10 @@ def delete_line_item(
         )
 
     line_item = _get_line_item_or_404(db, invoice_id, line_item_id)
+    record_audit(
+        db, current_user, "delete_line_item", "invoice", invoice.id,
+        {"description": line_item.description, "unit_price_cents": line_item.unit_price_cents},
+    )
     db.delete(line_item)
     db.flush()
 
@@ -250,7 +264,7 @@ def update_invoice_status(
     invoice_id: uuid.UUID,
     body: InvoiceStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Invoice:
     invoice = _get_invoice_or_404(db, invoice_id)
     if body.status not in _ALLOWED_TRANSITIONS[invoice.status]:
@@ -266,7 +280,7 @@ def update_invoice_status(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Cannot issue an invoice with no line items",
             )
-        invoice.issued_at = datetime.now(UTC).replace(tzinfo=None)
+        invoice.issued_at = utc_now()
 
     if body.status == InvoiceStatus.PAID:
         if body.payment_method is None:
@@ -275,8 +289,15 @@ def update_invoice_status(
                 detail="payment_method is required when marking an invoice as paid",
             )
         invoice.payment_method = body.payment_method
-        invoice.paid_at = datetime.now(UTC).replace(tzinfo=None)
+        invoice.paid_at = utc_now()
 
+    record_audit(
+        db, current_user, "status_change", "invoice", invoice.id,
+        {
+            "status": {"from": invoice.status.value, "to": body.status.value},
+            "payment_method": body.payment_method.value if body.payment_method else None,
+        },
+    )
     invoice.status = body.status
     db.flush()
     return invoice
@@ -286,9 +307,10 @@ def update_invoice_status(
 def delete_invoice(
     invoice_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> None:
     invoice = _get_invoice_or_404(db, invoice_id)
+    record_audit(db, current_user, "delete", "invoice", invoice.id, {"status": invoice.status.value})
 
     for line_item in get_line_items(db, invoice.id):
         db.delete(line_item)

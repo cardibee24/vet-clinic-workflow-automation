@@ -1,19 +1,22 @@
 import uuid
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user
+from app.core.clock import clinic_today, utc_now
+from app.core.deps import Actor, get_actor
+from app.core.rate_limit import public_rate_limit
 from app.db.session import get_db
 from app.models.appointment import Appointment, AppointmentStatus
 from app.models.invoice import Invoice, InvoiceStatus
+from app.models.owner import Owner
 from app.models.pet import Pet
 from app.models.user import User
 from app.schemas.appointment import (
     AppointmentCreate,
     AppointmentNotesUpdate,
+    AppointmentPrecheckUpdate,
     AppointmentOut,
     AppointmentQueueStatus,
     AppointmentStatusUpdate,
@@ -23,6 +26,7 @@ from app.schemas.appointment import (
     SelfCheckInRequest,
 )
 from app.schemas.invoice import InvoiceOut
+from app.services.audit import diff, record_audit
 from app.services.invoice_drafting import appointment_notes_text, auto_draft_line_items
 
 router = APIRouter()
@@ -75,11 +79,6 @@ def _get_waiting_appointments(db: Session) -> list[Appointment]:
     return list(db.execute(stmt).scalars().all())
 
 
-def _today_start() -> datetime:
-    now = datetime.now(UTC).replace(tzinfo=None)
-    return now.replace(hour=0, minute=0, second=0, microsecond=0)
-
-
 def _get_or_create_invoice_for_appointment(db: Session, appointment: Appointment) -> Invoice:
     """The invoice this appointment bills to, creating one (as a draft) on first
     use so saving vet notes is what starts the billing paper trail - staff
@@ -95,22 +94,27 @@ def _get_or_create_invoice_for_appointment(db: Session, appointment: Appointment
     return invoice
 
 
-def _assign_ticket_number(db: Session) -> int:
-    """Next short ticket number for today's queue (e.g. displayed as "Q-042").
+def _assign_ticket(db: Session, appointment: Appointment) -> None:
+    """Give `appointment` the next ticket number for today's (clinic-local) queue.
 
-    Resets daily - only the highest ticket_number among today's check-ins matters,
-    so re-run this at every check-in rather than using a global counter/sequence.
+    A transaction-scoped advisory lock keyed on the day serialises concurrent
+    check-ins, so the max()+1 read can't race; the unique index on
+    (ticket_day, ticket_number) is the backstop if anything bypasses this.
     """
-    stmt = select(func.max(Appointment.ticket_number)).where(Appointment.checked_in_at >= _today_start())
-    highest = db.execute(stmt).scalar_one_or_none()
-    return (highest or 0) + 1
+    day = clinic_today()
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(day.strftime("%Y%m%d"))})
+    highest = db.execute(
+        select(func.max(Appointment.ticket_number)).where(Appointment.ticket_day == day)
+    ).scalar_one_or_none()
+    appointment.ticket_day = day
+    appointment.ticket_number = (highest or 0) + 1
 
 
 @router.post("", response_model=AppointmentOut, status_code=status.HTTP_201_CREATED)
 def create_appointment(
     body: AppointmentCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Appointment:
     _require_pet(db, body.pet_id)
     if body.assigned_user_id is not None:
@@ -119,6 +123,7 @@ def create_appointment(
     appointment = Appointment(**body.model_dump())
     db.add(appointment)
     db.flush()
+    record_audit(db, current_user, "create", "appointment", appointment.id, {"pet_id": body.pet_id})
     return appointment
 
 
@@ -126,31 +131,38 @@ def create_appointment(
 def self_check_in(
     body: SelfCheckInRequest,
     db: Session = Depends(get_db),
+    _: None = Depends(public_rate_limit),
 ) -> Appointment:
     """Public: lets a client check themselves in for a walk-in, no login required.
 
     Creates the appointment already checked in, scheduled for right now -
     there is no prior booking to attach to.
     """
-    _require_pet(db, body.pet_id)
+    pet = _require_pet(db, body.pet_id)
+    owner = db.execute(select(Owner).where(Owner.id == pet.owner_id)).scalar_one_or_none()
+    if owner is None or owner.last_name.strip().lower() != body.last_name.strip().lower():
+        # Same response as a missing pet so this can't be used to probe pet IDs.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pet not found")
 
+    now = utc_now()
     appointment = Appointment(
         pet_id=body.pet_id,
         reason=body.reason,
-        scheduled_at=datetime.now(UTC).replace(tzinfo=None),
+        scheduled_at=now,
         status=AppointmentStatus.CHECKED_IN,
-        checked_in_at=datetime.now(UTC).replace(tzinfo=None),
+        checked_in_at=now,
     )
-    appointment.ticket_number = _assign_ticket_number(db)
+    _assign_ticket(db, appointment)
     db.add(appointment)
     db.flush()
+    record_audit(db, None, "self_check_in", "appointment", appointment.id, {"pet_id": body.pet_id})
     return appointment
 
 
 @router.get("", response_model=list[AppointmentOut])
 def list_appointments(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> list[Appointment]:
     stmt = select(Appointment).order_by(Appointment.scheduled_at)
     return list(db.execute(stmt).scalars().all())
@@ -159,7 +171,7 @@ def list_appointments(
 @router.get("/queue", response_model=QueueSummary)
 def get_queue(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> QueueSummary:
     waiting = _get_waiting_appointments(db)
     entries = [
@@ -180,7 +192,7 @@ def get_queue(
 def get_appointment(
     appointment_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Appointment:
     return _get_appointment_or_404(db, appointment_id)
 
@@ -189,6 +201,7 @@ def get_appointment(
 def get_appointment_queue_status(
     appointment_id: uuid.UUID,
     db: Session = Depends(get_db),
+    _: None = Depends(public_rate_limit),
 ) -> AppointmentQueueStatus:
     """Public: lets a client check their own queue position by appointment ID, no login required."""
     appointment = db.execute(select(Appointment).where(Appointment.id == appointment_id)).scalar_one_or_none()
@@ -210,6 +223,7 @@ def get_appointment_queue_status(
 def get_queue_status_by_ticket(
     ticket_number: int,
     db: Session = Depends(get_db),
+    _: None = Depends(public_rate_limit),
 ) -> AppointmentQueueStatus:
     """Public: lets a client check their status with today's short ticket number
     (e.g. "042") instead of pasting the full appointment ID - easier to type on a
@@ -217,7 +231,7 @@ def get_queue_status_by_ticket(
     appointment = db.execute(
         select(Appointment).where(
             Appointment.ticket_number == ticket_number,
-            Appointment.checked_in_at >= _today_start(),
+            Appointment.ticket_day == clinic_today(),
         )
     ).scalar_one_or_none()
     if appointment is None:
@@ -239,7 +253,7 @@ def update_appointment(
     appointment_id: uuid.UUID,
     body: AppointmentUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Appointment:
     appointment = _get_appointment_or_404(db, appointment_id)
     if appointment.status in _TERMINAL_STATUSES:
@@ -252,8 +266,11 @@ def update_appointment(
     if "assigned_user_id" in updates and updates["assigned_user_id"] is not None:
         _require_assigned_user(db, updates["assigned_user_id"])
 
+    changes = diff(appointment, updates)
     for field, value in updates.items():
         setattr(appointment, field, value)
+    if changes:
+        record_audit(db, current_user, "update", "appointment", appointment.id, changes)
     db.flush()
     return appointment
 
@@ -263,7 +280,7 @@ def update_appointment_notes(
     appointment_id: uuid.UUID,
     body: AppointmentNotesUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Appointment:
     """Visit notes are clinical documentation, not scheduling metadata - editable regardless of status.
 
@@ -273,8 +290,14 @@ def update_appointment_notes(
     separate "create invoice" step.
     """
     appointment = _get_appointment_or_404(db, appointment_id)
-    appointment.visit_notes = body.visit_notes
-    appointment.prescription = body.prescription
+    # Only fields actually sent are touched, so saving visit notes alone never
+    # clears the prescription (and vice versa).
+    updates = body.model_dump(exclude_unset=True)
+    changes = diff(appointment, updates)
+    for field, value in updates.items():
+        setattr(appointment, field, value)
+    if changes:
+        record_audit(db, current_user, "update_notes", "appointment", appointment.id, changes)
     db.flush()
 
     if appointment_notes_text(appointment) is not None:
@@ -285,11 +308,31 @@ def update_appointment_notes(
     return appointment
 
 
+@router.patch("/{appointment_id}/precheck", response_model=AppointmentOut)
+def update_appointment_precheck(
+    appointment_id: uuid.UUID,
+    body: AppointmentPrecheckUpdate,
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> Appointment:
+    """Assistant's pre-check (temperature, weight, what the owner reports). Kept
+    apart from the vet's visit notes so the audit log shows who recorded what."""
+    appointment = _get_appointment_or_404(db, appointment_id)
+    updates = body.model_dump(exclude_unset=True)
+    changes = diff(appointment, updates)
+    for field, value in updates.items():
+        setattr(appointment, field, value)
+    if changes:
+        record_audit(db, current_user, "update_precheck", "appointment", appointment.id, changes)
+    db.flush()
+    return appointment
+
+
 @router.get("/{appointment_id}/invoice", response_model=InvoiceOut)
 def get_appointment_invoice(
     appointment_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Invoice:
     """The invoice already created for this appointment (via saving vet notes), if any."""
     _get_appointment_or_404(db, appointment_id)
@@ -304,7 +347,7 @@ def update_appointment_status(
     appointment_id: uuid.UUID,
     body: AppointmentStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> Appointment:
     appointment = _get_appointment_or_404(db, appointment_id)
     if body.status not in _ALLOWED_TRANSITIONS[appointment.status]:
@@ -313,8 +356,12 @@ def update_appointment_status(
             detail=f"Cannot transition appointment from '{appointment.status.value}' to '{body.status.value}'",
         )
     if body.status == AppointmentStatus.CHECKED_IN:
-        appointment.checked_in_at = datetime.now(UTC).replace(tzinfo=None)
-        appointment.ticket_number = _assign_ticket_number(db)
+        appointment.checked_in_at = utc_now()
+        _assign_ticket(db, appointment)
+    record_audit(
+        db, current_user, "status_change", "appointment", appointment.id,
+        {"status": {"from": appointment.status.value, "to": body.status.value}},
+    )
     appointment.status = body.status
     db.flush()
     return appointment
@@ -324,7 +371,7 @@ def update_appointment_status(
 def delete_appointment(
     appointment_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Actor = Depends(get_actor),
 ) -> None:
     appointment = _get_appointment_or_404(db, appointment_id)
 
@@ -338,5 +385,6 @@ def delete_appointment(
             detail="Cannot delete an appointment with existing invoices",
         )
 
+    record_audit(db, current_user, "delete", "appointment", appointment.id, {"pet_id": appointment.pet_id})
     db.delete(appointment)
     db.flush()

@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,7 +18,18 @@ class Settings(BaseSettings):
 
     JWT_SECRET_KEY: str = DEFAULT_JWT_SECRET_KEY
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 8
+
+    # IANA zone the clinic operates in. "Today" and the daily ticket reset follow this,
+    # not UTC. Timestamps are still stored as naive UTC (see app.core.clock).
+    CLINIC_TIMEZONE: str = "UTC"
+
+    # Per-IP limits on unauthenticated endpoints (requests per window).
+    RATE_LIMIT_ENABLED: bool = True
+    LOGIN_RATE_LIMIT: int = 10
+    LOGIN_RATE_WINDOW_SECONDS: int = 300
+    PUBLIC_RATE_LIMIT: int = 20
+    PUBLIC_RATE_WINDOW_SECONDS: int = 60
 
     GOOGLE_API_KEY: str | None = None
     GROQ_API_KEY: str | None = None
@@ -31,4 +43,14 @@ def get_settings() -> Settings:
             "JWT_SECRET_KEY is still the default placeholder. "
             "Set a real secret via the JWT_SECRET_KEY environment variable before running in production."
         )
+    if settings.ENVIRONMENT == "production":
+        bad = [o for o in settings.BACKEND_CORS_ORIGINS if o == "*" or not o.startswith("https://")]
+        if bad:
+            raise RuntimeError(
+                f"BACKEND_CORS_ORIGINS must be explicit https:// origins in production (got {bad})."
+            )
+    try:
+        ZoneInfo(settings.CLINIC_TIMEZONE)
+    except ZoneInfoNotFoundError as exc:
+        raise RuntimeError(f"CLINIC_TIMEZONE '{settings.CLINIC_TIMEZONE}' is not a valid IANA zone") from exc
     return settings
