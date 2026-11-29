@@ -31,12 +31,21 @@ export function Layout() {
         <NavLink to="/assistant" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Assistant
         </NavLink>
-        <NavLink to="/staff" className={({ isActive }) => (isActive ? "active" : undefined)}>
-          Staff
+        <NavLink to="/reminders" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Reminders
         </NavLink>
-        <NavLink to="/audit" className={({ isActive }) => (isActive ? "active" : undefined)}>
-          Audit
-        </NavLink>
+        <details className="nav-menu">
+          <summary>Setup</summary>
+          <div className="nav-menu-items">
+            <NavLink to="/medications">Medications</NavLink>
+            <NavLink to="/services">Price list</NavLink>
+            <NavLink to="/knowledge">Knowledge base</NavLink>
+            <NavLink to="/import">Import data</NavLink>
+            <NavLink to="/settings">Clinic settings</NavLink>
+            <NavLink to="/staff">Staff</NavLink>
+            <NavLink to="/audit">Audit</NavLink>
+          </div>
+        </details>
         <span className="spacer" />
         <GlobalSearch />
         <WorkingAs />

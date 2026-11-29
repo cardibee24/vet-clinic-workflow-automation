@@ -30,6 +30,18 @@ services:
       postgres:
         condition: service_healthy
 
+  # Sends queued appointment/vaccination reminders (see "Reminders" in the README).
+  worker:
+    build: ./backend
+    container_name: vet-clinic-worker
+    command: ["python", "-m", "app.worker"]
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-vetclinic}:${POSTGRES_PASSWORD:-vetclinic}@postgres:5432/${POSTGRES_DB:-vetclinic}
+    depends_on:
+      backend:
+        condition: service_started
+
   frontend:
     build:
       context: ./frontend

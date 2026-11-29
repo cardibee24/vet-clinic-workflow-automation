@@ -6,8 +6,10 @@ import {
   autoDraftLineItems,
   deleteInvoice,
   deleteLineItem,
+  getCatalogLineItems,
   getCommonLineItems,
   getInvoice,
+  updateInvoice,
   updateInvoiceStatus,
   updateLineItem,
   PAYMENT_METHOD_LABELS,
@@ -16,7 +18,7 @@ import {
   type InvoiceWithLineItems,
   type PaymentMethod,
 } from "../api/invoices";
-import { formatMoney, statusPillClass } from "../lib/format";
+import { bpsToPercent, formatMoney, parseMoneyToCents, statusPillClass } from "../lib/format";
 
 const STATUS_LABELS: Record<InvoiceStatus, string> = {
   draft: "Draft",
@@ -54,9 +56,18 @@ export function InvoiceDetailPage() {
   const [commonItems, setCommonItems] = useState<CommonLineItem[]>([]);
   const autoDraftAttemptedFor = useRef<string | null>(null);
 
+  const [discountInput, setDiscountInput] = useState("0.00");
+  const [taxInput, setTaxInput] = useState("0");
+  const [savingTotals, setSavingTotals] = useState(false);
+
   useEffect(() => {
-    getCommonLineItems(token)
-      .then(setCommonItems)
+    // The clinic's price list first (its prices are the authoritative ones), then
+    // anything frequently billed that isn't on the list.
+    Promise.all([getCatalogLineItems(token), getCommonLineItems(token)])
+      .then(([catalog, common]) => {
+        const listed = new Set(catalog.map((item) => item.description.toLowerCase()));
+        setCommonItems([...catalog, ...common.filter((item) => !listed.has(item.description.toLowerCase()))].slice(0, 14));
+      })
       .catch(() => setCommonItems([]));
   }, [token]);
 
@@ -72,6 +83,8 @@ export function InvoiceDetailPage() {
     getInvoice(token, invoiceId)
       .then((data) => {
         setInvoice(data);
+        setDiscountInput((data.discount_cents / 100).toFixed(2));
+        setTaxInput(bpsToPercent(data.tax_rate_bps));
         setLoadError(null);
       })
       .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : "Failed to load invoice"))
@@ -173,6 +186,26 @@ export function InvoiceDetailPage() {
     }
   }
 
+  async function handleSaveTotals() {
+    if (!invoiceId) return;
+    const discount = parseMoneyToCents(discountInput);
+    const percent = Number.parseFloat(taxInput);
+    if (discount === null || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+      setActionError("Enter a discount amount and a tax rate between 0 and 100%");
+      return;
+    }
+    setSavingTotals(true);
+    setActionError(null);
+    try {
+      await updateInvoice(token, invoiceId, { discount_cents: discount, tax_rate_bps: Math.round(percent * 100) });
+      refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to update the totals");
+    } finally {
+      setSavingTotals(false);
+    }
+  }
+
   async function handleVoid() {
     if (!window.confirm("Void this invoice? This cannot be undone.")) {
       return;
@@ -204,6 +237,8 @@ export function InvoiceDetailPage() {
   if (loadError) return <p className="error-text">{loadError}</p>;
   if (!invoice) return null;
 
+  const money = (cents: number) => formatMoney(cents, invoice.currency);
+  const pendingItems = invoice.line_items.filter((item) => item.price_pending);
   const isDraft = invoice.status === "draft";
   const isIssued = invoice.status === "issued";
   const isPaid = invoice.status === "paid";
@@ -242,7 +277,7 @@ export function InvoiceDetailPage() {
                     className="chip"
                     onClick={() => applyCommonItem(item)}
                   >
-                    {item.description} · {formatMoney(item.unit_price_cents)}
+                    {item.description} · {money(item.unit_price_cents)}
                   </button>
                 ))}
               </div>
@@ -269,7 +304,7 @@ export function InvoiceDetailPage() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="unit_price">Unit price ($)</label>
+                <label htmlFor="unit_price">Unit price ({invoice.currency})</label>
                 <input
                   id="unit_price"
                   type="number"
@@ -323,7 +358,7 @@ export function InvoiceDetailPage() {
                       onChange={(e) => setEditUnitPrice(e.target.value)}
                     />
                   </td>
-                  <td>{formatMoney(Math.round(parseFloat(editUnitPrice || "0") * 100) * Number(editQuantity || 0))}</td>
+                  <td>{money(Math.round(parseFloat(editUnitPrice || "0") * 100) * Number(editQuantity || 0))}</td>
                   <td>
                     <div className="actions">
                       <button type="button" disabled={savingItem} onClick={() => saveItemEdit(item.id)}>
@@ -337,10 +372,13 @@ export function InvoiceDetailPage() {
                 </tr>
               ) : (
                 <tr key={item.id}>
-                  <td>{item.description}</td>
+                  <td>
+                    {item.description}
+                    {item.price_pending && <span className="price-missing"> &middot; price needed</span>}
+                  </td>
                   <td>{item.quantity}</td>
-                  <td>{formatMoney(item.unit_price_cents)}</td>
-                  <td>{formatMoney(item.amount_cents)}</td>
+                  <td>{money(item.unit_price_cents)}</td>
+                  <td>{money(item.amount_cents)}</td>
                   {isDraft && (
                     <td>
                       <div className="actions">
@@ -374,17 +412,55 @@ export function InvoiceDetailPage() {
             )}
           </tbody>
           <tfoot>
+            {(invoice.applied_discount_cents > 0 || invoice.tax_cents > 0) && (
+              <tr>
+                <td colSpan={3}>Subtotal</td>
+                <td>{money(invoice.subtotal_cents)}</td>
+                {isDraft && <td></td>}
+              </tr>
+            )}
+            {invoice.applied_discount_cents > 0 && (
+              <tr>
+                <td colSpan={3}>Discount</td>
+                <td>&minus;{money(invoice.applied_discount_cents)}</td>
+                {isDraft && <td></td>}
+              </tr>
+            )}
+            {invoice.tax_cents > 0 && (
+              <tr>
+                <td colSpan={3}>
+                  {invoice.tax_label} ({bpsToPercent(invoice.tax_rate_bps)}%)
+                </td>
+                <td>{money(invoice.tax_cents)}</td>
+                {isDraft && <td></td>}
+              </tr>
+            )}
             <tr>
               <td colSpan={3}>
                 <strong>Total</strong>
               </td>
               <td>
-                <strong>{formatMoney(invoice.total_cents)}</strong>
+                <strong>{money(invoice.total_cents)}</strong>
               </td>
               {isDraft && <td></td>}
             </tr>
           </tfoot>
         </table>
+        {isDraft && (
+          <div className="form-grid" style={{ marginTop: 16 }}>
+            <div className="field">
+              <label htmlFor="discount">Discount ({invoice.currency})</label>
+              <input id="discount" type="number" min={0} step="0.01" value={discountInput} onChange={(e) => setDiscountInput(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="tax-rate">{invoice.tax_label} rate (%)</label>
+              <input id="tax-rate" type="number" min={0} max={100} step="0.01" value={taxInput} onChange={(e) => setTaxInput(e.target.value)} />
+            </div>
+            <button type="button" className="secondary" disabled={savingTotals} onClick={() => void handleSaveTotals()}>
+              {savingTotals ? "Saving..." : "Apply discount / tax"}
+            </button>
+          </div>
+        )}
       </div>
 
       {(isDraft || isIssued) && (
@@ -394,13 +470,18 @@ export function InvoiceDetailPage() {
             <div className="actions">
               <button
                 type="button"
-                disabled={invoice.line_items.length === 0}
+                disabled={invoice.line_items.length === 0 || pendingItems.length > 0}
                 onClick={() => handleTransition("issued")}
               >
                 Issue invoice
               </button>
               {invoice.line_items.length === 0 && (
                 <span className="muted">Add at least one line item first</span>
+              )}
+              {pendingItems.length > 0 && (
+                <span className="price-missing">
+                  Set a price for: {pendingItems.map((item) => item.description).join(", ")}
+                </span>
               )}
             </div>
           )}

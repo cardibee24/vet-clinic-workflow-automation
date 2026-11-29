@@ -20,13 +20,22 @@ from app.schemas.invoice import (
     InvoiceListOut,
     InvoiceOut,
     InvoiceStatusUpdate,
+    InvoiceUpdate,
     InvoiceWithLineItems,
     LineItemCreate,
     LineItemOut,
     LineItemUpdate,
 )
 from app.services.audit import diff, record_audit
-from app.services.invoice_drafting import auto_draft_line_items, common_line_items, get_line_items
+from app.services.invoice_drafting import (
+    auto_draft_line_items,
+    common_line_items,
+    get_line_items,
+    new_invoice,
+    price_from_catalog,
+    service_catalog,
+)
+from app.services.money import compute_totals
 
 router = APIRouter()
 
@@ -88,9 +97,7 @@ def create_invoice(
     if body.appointment_id is not None:
         appointment = _require_appointment_for_owner(db, body.appointment_id, body.owner_id)
 
-    invoice = Invoice(**body.model_dump())
-    db.add(invoice)
-    db.flush()
+    invoice = new_invoice(db, **body.model_dump())
     record_audit(db, current_user, "create", "invoice", invoice.id, {"owner_id": body.owner_id})
 
     if appointment is not None:
@@ -107,14 +114,19 @@ def list_invoices(
     stmt = select(Invoice).order_by(Invoice.created_at.desc())
     invoices = list(db.execute(stmt).scalars().all())
 
-    totals_stmt = select(
+    subtotals_stmt = select(
         InvoiceLineItem.invoice_id,
         func.sum(InvoiceLineItem.quantity * InvoiceLineItem.unit_price_cents),
     ).group_by(InvoiceLineItem.invoice_id)
-    totals = dict(db.execute(totals_stmt).all())
+    subtotals = dict(db.execute(subtotals_stmt).all())
 
     return [
-        InvoiceListOut(**InvoiceOut.model_validate(invoice).model_dump(), total_cents=int(totals.get(invoice.id, 0)))
+        InvoiceListOut(
+            **InvoiceOut.model_validate(invoice).model_dump(),
+            total_cents=compute_totals(
+                int(subtotals.get(invoice.id, 0)), invoice.discount_cents, invoice.tax_rate_bps
+            ).total_cents,
+        )
         for invoice in invoices
     ]
 
@@ -128,6 +140,15 @@ def get_common_line_items(
     return common_line_items(db)
 
 
+@router.get("/catalog-line-items", response_model=list[CommonLineItem])
+def get_catalog_line_items(
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> list[CommonLineItem]:
+    """The clinic's active service price list, for the add-line-item picker."""
+    return service_catalog(db)
+
+
 @router.post("/draft-line-items", response_model=list[LineItemCreate])
 def draft_line_items_endpoint(
     body: DraftLineItemsRequest,
@@ -136,12 +157,14 @@ def draft_line_items_endpoint(
 ) -> list[LineItemCreate]:
     """Propose invoice line items from free-text visit notes using an LLM.
 
+    The model only names the services; prices come from the service catalog in
+    code, and anything unmatched is returned at 0 with `price_pending=true`.
     Nothing is saved here — review the proposals and add each one via the
     existing add-line-item endpoint.
     """
-    catalog = common_line_items(db)
+    catalog = service_catalog(db)
     try:
-        return draft_line_items(body.notes, catalog)
+        return price_from_catalog(draft_line_items(body.notes, catalog), catalog)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -182,6 +205,35 @@ def retry_auto_draft_line_items(
         if appointment is not None:
             auto_draft_line_items(db, invoice, appointment)
 
+    line_items = get_line_items(db, invoice.id)
+    return InvoiceWithLineItems(line_items=list(line_items), **InvoiceOut.model_validate(invoice).model_dump())
+
+
+@router.patch("/{invoice_id}", response_model=InvoiceWithLineItems)
+def update_invoice(
+    invoice_id: uuid.UUID,
+    body: InvoiceUpdate,
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> InvoiceWithLineItems:
+    """Edit a draft's due date, notes, discount and tax rate. Once issued, the money is frozen."""
+    invoice = _get_invoice_or_404(db, invoice_id)
+    if invoice.status != InvoiceStatus.DRAFT:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cannot edit a non-draft invoice")
+    updates = body.model_dump(exclude_unset=True)
+    for required in ("discount_cents", "tax_rate_bps"):
+        if required in updates and updates[required] is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{required} cannot be empty")
+    if "discount_cents" in updates:
+        subtotal = sum(item.quantity * item.unit_price_cents for item in get_line_items(db, invoice.id))
+        if updates["discount_cents"] > subtotal:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Discount cannot exceed the invoice subtotal")
+    changes = diff(invoice, updates)
+    for field, value in updates.items():
+        setattr(invoice, field, value)
+    if changes:
+        record_audit(db, current_user, "update", "invoice", invoice.id, changes)
+    db.flush()
     line_items = get_line_items(db, invoice.id)
     return InvoiceWithLineItems(line_items=list(line_items), **InvoiceOut.model_validate(invoice).model_dump())
 
@@ -227,9 +279,14 @@ def update_line_item(
 
     line_item = _get_line_item_or_404(db, invoice_id, line_item_id)
     updates = body.model_dump(exclude_unset=True)
+    for required in ("description", "quantity", "unit_price_cents"):
+        if required in updates and updates[required] is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{required} cannot be empty")
     changes = diff(line_item, updates)
     for field, value in updates.items():
         setattr(line_item, field, value)
+    if "unit_price_cents" in updates:
+        line_item.price_pending = False  # someone has now entered the real price
     if changes:
         record_audit(db, current_user, "update_line_item", "invoice", invoice.id, {"line_item_id": line_item.id, **changes})
     db.flush()
@@ -279,6 +336,12 @@ def update_invoice_status(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Cannot issue an invoice with no line items",
+            )
+        unpriced = [item.description for item in line_items if item.price_pending]
+        if unpriced:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Set a price before issuing: {', '.join(unpriced)}",
             )
         invoice.issued_at = utc_now()
 

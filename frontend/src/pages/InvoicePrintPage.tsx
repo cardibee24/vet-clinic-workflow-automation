@@ -3,7 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import { useToken } from "../auth/AuthContext";
 import { getInvoice, PAYMENT_METHOD_LABELS, type InvoiceWithLineItems } from "../api/invoices";
 import { listOwners, type Owner } from "../api/owners";
-import { formatMoney } from "../lib/format";
+import { ClinicHeader } from "../components/ClinicHeader";
+import { useClinic } from "../clinic/ClinicContext";
+import { bpsToPercent, formatMoney } from "../lib/format";
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
@@ -14,6 +16,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 export function InvoicePrintPage() {
   const token = useToken();
+  const { settings } = useClinic();
   const { invoiceId } = useParams<{ invoiceId: string }>();
 
   const [invoice, setInvoice] = useState<InvoiceWithLineItems | null>(null);
@@ -38,6 +41,8 @@ export function InvoicePrintPage() {
   if (loadError) return <p className="error-text" style={{ padding: 24 }}>{loadError}</p>;
   if (!invoice) return null;
 
+  const money = (cents: number) => formatMoney(cents, invoice.currency);
+
   return (
     <div className="print-page">
       <div className="actions no-print" style={{ padding: 24, paddingBottom: 0 }}>
@@ -50,17 +55,12 @@ export function InvoicePrintPage() {
       </div>
 
       <div className="print-sheet">
-        <div className="print-header">
-          <div className="brand">
-            VetFlow
+        <ClinicHeader>
+          <div>
+            <strong>{invoice.tax_cents > 0 ? "Tax invoice" : "Invoice"}</strong>
           </div>
-          <div className="print-invoice-meta">
-            <div>
-              <strong>Invoice</strong>
-            </div>
-            <div className="muted">#{invoice.id.slice(0, 8).toUpperCase()}</div>
-          </div>
-        </div>
+          <div className="muted">#{invoice.id.slice(0, 8).toUpperCase()}</div>
+        </ClinicHeader>
 
         <div className="print-grid">
           <div>
@@ -101,8 +101,8 @@ export function InvoicePrintPage() {
               <tr key={item.id}>
                 <td>{item.description}</td>
                 <td>{item.quantity}</td>
-                <td>{formatMoney(item.unit_price_cents)}</td>
-                <td>{formatMoney(item.amount_cents)}</td>
+                <td>{money(item.unit_price_cents)}</td>
+                <td>{money(item.amount_cents)}</td>
               </tr>
             ))}
             {invoice.line_items.length === 0 && (
@@ -114,19 +114,39 @@ export function InvoicePrintPage() {
             )}
           </tbody>
           <tfoot>
+            {(invoice.applied_discount_cents > 0 || invoice.tax_cents > 0) && (
+              <tr>
+                <td colSpan={3}>Subtotal</td>
+                <td>{money(invoice.subtotal_cents)}</td>
+              </tr>
+            )}
+            {invoice.applied_discount_cents > 0 && (
+              <tr>
+                <td colSpan={3}>Discount</td>
+                <td>&minus;{money(invoice.applied_discount_cents)}</td>
+              </tr>
+            )}
+            {invoice.tax_cents > 0 && (
+              <tr>
+                <td colSpan={3}>
+                  {invoice.tax_label} ({bpsToPercent(invoice.tax_rate_bps)}%)
+                </td>
+                <td>{money(invoice.tax_cents)}</td>
+              </tr>
+            )}
             <tr>
               <td colSpan={3}>
-                <strong>Total</strong>
+                <strong>Total ({invoice.currency})</strong>
               </td>
               <td>
-                <strong>{formatMoney(invoice.total_cents)}</strong>
+                <strong>{money(invoice.total_cents)}</strong>
               </td>
             </tr>
           </tfoot>
         </table>
 
-        <p className="muted" style={{ marginTop: 32 }}>
-          Thank you for trusting us with your pet's care.
+        <p className="muted" style={{ marginTop: 32, whiteSpace: "pre-line" }}>
+          {settings?.invoice_footer || "Thank you for trusting us with your pet's care."}
         </p>
       </div>
     </div>

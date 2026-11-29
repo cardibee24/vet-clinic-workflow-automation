@@ -1,12 +1,32 @@
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import appointments, assistant, audit, auth, health, invoices, knowledge, owners, pets, staff, triage
+from app.api import (
+    appointments,
+    assistant,
+    audit,
+    auth,
+    catalog,
+    health,
+    imports,
+    invoices,
+    knowledge,
+    owners,
+    pets,
+    prescriptions,
+    records,
+    reminders,
+    settings as clinic_settings_api,
+    staff,
+    triage,
+)
 from app.config import get_settings
+from app.core.clock import set_clinic_timezone
 from app.logging_config import configure_logging
 
 configure_logging()
@@ -14,8 +34,27 @@ logger = logging.getLogger("app.request")
 
 settings = get_settings()
 
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Pick up the timezone saved on the Clinic settings page. Best effort: if the
+    # DB is not reachable yet, the CLINIC_TIMEZONE environment default applies.
+    try:
+        from app.db.session import SessionLocal
+        from app.services.clinic_settings import get_clinic_settings
+
+        with SessionLocal() as db:
+            set_clinic_timezone(get_clinic_settings(db).timezone)
+            db.commit()
+    except Exception:
+        logger.exception("Could not load the clinic timezone from settings; using the environment default")
+    yield
+
+
 _is_prod = settings.ENVIRONMENT == "production"
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.PROJECT_NAME,
     docs_url=None if _is_prod else "/docs",
     redoc_url=None,
@@ -93,3 +132,10 @@ app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
 app.include_router(knowledge.router, prefix="/api/knowledge", tags=["knowledge"])
 app.include_router(triage.router, prefix="/api/triage", tags=["triage"])
 app.include_router(assistant.router, prefix="/api/assistant", tags=["assistant"])
+app.include_router(prescriptions.router, prefix="/api/appointments", tags=["prescriptions"])
+app.include_router(catalog.services_router, prefix="/api/services", tags=["price list"])
+app.include_router(catalog.medications_router, prefix="/api/medications", tags=["medications"])
+app.include_router(clinic_settings_api.router, prefix="/api/settings", tags=["settings"])
+app.include_router(records.router, prefix="/api/pets", tags=["records"])
+app.include_router(reminders.router, prefix="/api/reminders", tags=["reminders"])
+app.include_router(imports.router, prefix="/api/import", tags=["import"])

@@ -192,7 +192,7 @@ export function DashboardPage() {
               {overdueInvoices.map((invoice) => (
                 <tr key={invoice.id}>
                   <td>{ownersById.get(invoice.owner_id) ?? invoice.owner_id}</td>
-                  <td>{formatMoney(invoice.total_cents)}</td>
+                  <td>{formatMoney(invoice.total_cents, invoice.currency)}</td>
                   <td>{invoice.due_date}</td>
                   <td>
                     <Link to={`/invoices/${invoice.id}`} className="secondary">

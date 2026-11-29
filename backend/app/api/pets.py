@@ -8,6 +8,7 @@ from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.pet import Pet
+from app.models.record import PetAttachment, Vaccination, WeightRecord
 from app.models.user import User
 from app.schemas.pet import PetOut, PetUpdate
 
@@ -59,6 +60,16 @@ def delete_pet(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot delete a pet with existing appointments",
+        )
+
+    has_records = any(
+        db.execute(select(model.id).where(model.pet_id == pet.id).limit(1)).first() is not None
+        for model in (Vaccination, WeightRecord, PetAttachment)
+    )
+    if has_records:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete a pet with vaccination, weight or file records",
         )
 
     db.delete(pet)

@@ -16,6 +16,8 @@ import {
 import { ApiError } from "../api/client";
 import { useAppointmentDirectory } from "../hooks/useAppointmentDirectory";
 import { createInvoice } from "../api/invoices";
+import { PrescriptionPanel } from "../components/PrescriptionPanel";
+import { SlotPicker } from "../components/SlotPicker";
 import { formatDateTime, statusPillClass } from "../lib/format";
 
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
@@ -233,6 +235,7 @@ export function AppointmentDetailPage() {
                     value={editScheduledAt}
                     onChange={(e) => setEditScheduledAt(e.target.value)}
                   />
+                  <SlotPicker token={token} value={editScheduledAt} onPick={setEditScheduledAt} />
                 </div>
                 <div className="field">
                   <label htmlFor="edit_reason">Reason</label>
@@ -313,8 +316,9 @@ export function AppointmentDetailPage() {
       <div className="card" style={{ marginTop: 24 }}>
         <h3>Visit notes</h3>
         <p className="muted">
-          These feed the invoice automatically when you bill this visit &mdash; description becomes the
-          consultation/diagnosis charge, prescription becomes the medication charge.
+          The description feeds the invoice automatically: the AI picks which services from your price list were
+          performed, and the price list sets the prices. Medications are billed from the prescription below, not from
+          this text.
         </p>
         <div className="field">
           <label htmlFor="visit_notes">Description (checkup, diagnosis)</label>
@@ -327,13 +331,13 @@ export function AppointmentDetailPage() {
           />
         </div>
         <div className="field" style={{ marginTop: 12 }}>
-          <label htmlFor="prescription">Prescription (medication, treatment given)</label>
+          <label htmlFor="prescription">Other treatment or instructions (not billed automatically)</label>
           <textarea
             id="prescription"
             rows={3}
             value={prescriptionDraft}
             onChange={(e) => setPrescriptionDraft(e.target.value)}
-            placeholder="e.g. Gave antifungal cream"
+            placeholder="e.g. Rest for a week, recheck if no improvement"
           />
         </div>
         <div className="actions" style={{ marginTop: 12 }}>
@@ -342,6 +346,8 @@ export function AppointmentDetailPage() {
           </button>
         </div>
       </div>
+
+      <PrescriptionPanel token={token} appointmentId={appointment.id} />
 
       <div className="actions" style={{ marginTop: 24 }}>
         <Link to={`/check-queue/${appointment.id}`} target="_blank" rel="noreferrer" className="secondary">

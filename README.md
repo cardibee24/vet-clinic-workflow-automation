@@ -97,8 +97,39 @@ Heads-up: "Working as" is accountability, not security. Anyone at a device can p
 
 ## Settings worth setting
 
-- `CLINIC_TIMEZONE` (IANA name, e.g. `Asia/Kuala_Lumpur`; default `UTC`): decides when "today" starts and when queue ticket numbers reset. Timestamps are still stored as UTC.
+- `CLINIC_TIMEZONE` (IANA name, e.g. `Asia/Kuala_Lumpur`; default `UTC`): the timezone used until one is saved on the **Clinic settings** page. It decides when "today" starts and when queue ticket numbers reset. Audit and check-in timestamps are stored as UTC; an appointment's `scheduled_at` is the clinic wall-clock time entered in the schedule form.
 - `ACCESS_TOKEN_EXPIRE_MINUTES` (default 480): login lifetime.
+
+## Clinic setup (first run)
+
+Everything below is under **Setup** in the top bar, and is staff-only like the rest of the app.
+
+1. **Clinic settings** - name, address, tax ID, logo, currency, tax name/rate, opening hours, appointment length, timezone, holidays, reminders. The logo and details appear on invoices, prescriptions and consent forms. Currency and tax are copied onto each new invoice, so changing them later never rewrites existing invoices. This prints a standard invoice; check your local tax and e-invoicing rules before relying on it as a legal tax invoice.
+2. **Price list** - the services you bill (exam, vaccination, dental...). Add them or import a CSV. Invoice drafting uses these prices; with an empty list, drafted lines come out unpriced and block issuing until someone prices them.
+3. **Medications** - your formulary. Import a CSV (`name`, `generic_name`, `form`, `strength`, `price`, `active`) or press **Add common drug names**, which adds names only (never doses or prices). Vets then search it when prescribing.
+4. **Knowledge base** - the policy documents the assistant answers from and the triage protocol. Edit in the page or upload `.md`/`.txt`; saving re-indexes the document immediately. The first visit copies the starter files from `backend/app/ai/knowledge/`.
+5. **Import data** - clients/pets, then history (visits, vaccinations, weights) from a previous system as CSV. Every import previews first and is safe to re-run.
+
+### Pricing rule
+
+Money never comes from the AI. The drafting model only names which services from your price list were performed; the price list sets the price. Prescribed drugs are billed from the structured prescription at the formulary price captured when they were prescribed (a custom item uses the vet's own price). Anything that can't be priced becomes a 0 line flagged "price needed", and an invoice with such a line cannot be issued.
+
+### Reminders
+
+Appointment reminders (default 24 h before) and vaccination reminders (default 7 days before the booster is due) are queued automatically when appointments and vaccinations are saved, and sent by the `worker` service (`python -m app.worker`, started by `docker compose up`). The queue lives in Postgres (rows claimed with `FOR UPDATE SKIP LOCKED`), so there is no Redis or other broker to run. Each message tracks its status, attempts, last error and delivery time on the **Reminders** page, where you can also retry, cancel, or send due reminders immediately. Owners can be opted out or given their own channel on their page.
+
+Nothing is sent until you configure a provider in `backend/.env`; the default `MESSAGING_PROVIDER=log` only writes messages to the log.
+
+```
+MESSAGING_PROVIDER=live
+DEFAULT_COUNTRY_CALLING_CODE=60          # prefix for numbers saved without +country code
+PUBLIC_BASE_URL=https://clinic.example.com   # enables delivery receipts
+TWILIO_ACCOUNT_SID=...  TWILIO_AUTH_TOKEN=...
+TWILIO_SMS_FROM=+1555...  TWILIO_WHATSAPP_FROM=+1555...   # WhatsApp needs an approved Twilio sender
+SMTP_HOST=smtp.example.com  SMTP_PORT=587  SMTP_USER=...  SMTP_PASSWORD=...  SMTP_FROM=clinic@example.com
+```
+
+Twilio delivery receipts post to `/api/reminders/webhooks/twilio` (signature-checked). Email has no delivery receipt, so it stays "sent". Check your local rules on messaging clients (consent, opt-out wording) before enabling reminders.
 
 ## Triage safety
 

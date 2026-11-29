@@ -653,3 +653,253 @@ a:hover {
     color: #4b5563;
   }
 }
+
+/* ---- Setup menu in the nav ---- */
+.nav-menu {
+  position: relative;
+}
+
+.nav-menu summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 500;
+  font-size: 14.5px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  user-select: none;
+}
+
+.nav-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.nav-menu summary::after {
+  content: " \25BE";
+}
+
+.nav-menu summary:hover,
+.nav-menu[open] summary {
+  color: var(--text-h);
+  background: var(--code-bg);
+}
+
+.nav-menu-items {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  z-index: 20;
+}
+
+/* ---- Forms and small helpers ---- */
+.file-button {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-h);
+  font-weight: 500;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
+.file-button:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
+.inline-check input {
+  width: auto;
+}
+
+.warning-text {
+  color: var(--status-warning-text);
+  background: var(--status-warning-bg);
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+
+.price-missing {
+  color: var(--status-danger-text);
+  font-weight: 600;
+}
+
+.alert-banner {
+  margin: 12px 0 20px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  color: var(--status-danger-text);
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-text);
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.link-button:hover:not(:disabled) {
+  background: none;
+  color: var(--accent-hover);
+}
+
+.plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.plain-list li {
+  padding: 4px 0;
+}
+
+.logo-preview {
+  max-height: 56px;
+  max-width: 160px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  background: #fff;
+}
+
+/* ---- Medication type-ahead ---- */
+.picker {
+  position: relative;
+  max-width: 520px;
+}
+
+.picker-menu {
+  position: absolute;
+  z-index: 15;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.picker-menu button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-h);
+  padding: 10px 14px;
+  font-weight: 400;
+  box-shadow: none;
+}
+
+.picker-menu button:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
+
+.picker-menu .picker-custom {
+  border-top: 1px solid var(--border);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.picker-empty {
+  padding: 10px 14px;
+}
+
+/* ---- Appointment slot buttons ---- */
+.slot-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.slot-grid .chip:disabled {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+.slot-selected {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+/* ---- Pet timeline ---- */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.timeline li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.timeline li:last-child {
+  border-bottom: none;
+}
+
+.timeline-date {
+  display: inline-block;
+  min-width: 92px;
+  color: var(--text);
+}
+
+/* ---- Printouts ---- */
+.print-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.print-logo {
+  max-height: 64px;
+  max-width: 140px;
+  object-fit: contain;
+}
+
+.signature-block {
+  margin-top: 56px;
+  max-width: 320px;
+}
+
+.signature-line {
+  border-bottom: 1px solid #6b7280;
+  height: 28px;
+}
+
+.print-totals td {
+  border: none;
+}

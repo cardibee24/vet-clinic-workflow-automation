@@ -16,3 +16,5 @@ class Pet(Base, UUIDPKMixin, TimestampMixin):
     species: Mapped[str] = mapped_column(nullable=False)
     breed: Mapped[str | None] = mapped_column(nullable=True)
     date_of_birth: Mapped[date | None] = mapped_column(nullable=True)
+    allergies: Mapped[str | None] = mapped_column(nullable=True)
+    medical_alerts: Mapped[str | None] = mapped_column(nullable=True)

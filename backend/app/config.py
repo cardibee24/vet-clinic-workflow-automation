@@ -31,6 +31,24 @@ class Settings(BaseSettings):
     PUBLIC_RATE_LIMIT: int = 20
     PUBLIC_RATE_WINDOW_SECONDS: int = 60
 
+    # Reminders. "log" only writes the message to the log (safe default, nothing is
+    # sent); "live" sends through Twilio (SMS/WhatsApp) and SMTP (email).
+    MESSAGING_PROVIDER: str = "log"
+    # Public https URL of this API, used for provider delivery-status webhooks and
+    # to verify their signatures.
+    PUBLIC_BASE_URL: str | None = None
+    # Prefixed to local phone numbers (e.g. "60" turns 012-345 6789 into +60123456789).
+    DEFAULT_COUNTRY_CALLING_CODE: str | None = None
+    TWILIO_ACCOUNT_SID: str | None = None
+    TWILIO_AUTH_TOKEN: str | None = None
+    TWILIO_SMS_FROM: str | None = None
+    TWILIO_WHATSAPP_FROM: str | None = None
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM: str | None = None
+
     GOOGLE_API_KEY: str | None = None
     GROQ_API_KEY: str | None = None
 

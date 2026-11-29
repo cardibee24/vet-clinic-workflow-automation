@@ -6,6 +6,7 @@ export interface PetUpdateInput {
   species?: string;
   breed?: string;
   date_of_birth?: string;
+  allergies?: string;
 }
 
 export function listPets(token: string): Promise<Pet[]> {

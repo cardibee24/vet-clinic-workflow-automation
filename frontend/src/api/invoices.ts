@@ -18,6 +18,9 @@ export interface LineItem {
   quantity: number;
   unit_price_cents: number;
   amount_cents: number;
+  prescription_item_id: string | null;
+  /** The price is a placeholder: no catalog price existed. Blocks issuing until set. */
+  price_pending: boolean;
 }
 
 export interface LineItemCreateInput {
@@ -42,6 +45,10 @@ export interface Invoice {
   notes: string | null;
   paid_at: string | null;
   payment_method: PaymentMethod | null;
+  currency: string;
+  tax_label: string;
+  tax_rate_bps: number;
+  discount_cents: number;
   total_cents: number;
 }
 
@@ -52,7 +59,17 @@ export interface CommonLineItem {
 
 export interface InvoiceWithLineItems extends Invoice {
   line_items: LineItem[];
+  subtotal_cents: number;
+  applied_discount_cents: number;
+  tax_cents: number;
   total_cents: number;
+}
+
+export interface InvoiceUpdateInput {
+  due_date?: string | null;
+  notes?: string | null;
+  discount_cents?: number;
+  tax_rate_bps?: number;
 }
 
 export interface InvoiceCreateInput {
@@ -68,6 +85,15 @@ export function listInvoices(token: string): Promise<Invoice[]> {
 
 export function getCommonLineItems(token: string): Promise<CommonLineItem[]> {
   return apiFetch("/api/invoices/common-line-items", { token });
+}
+
+/** The clinic's service price list, for the add-line-item picker. */
+export function getCatalogLineItems(token: string): Promise<CommonLineItem[]> {
+  return apiFetch("/api/invoices/catalog-line-items", { token });
+}
+
+export function updateInvoice(token: string, invoiceId: string, body: InvoiceUpdateInput): Promise<InvoiceWithLineItems> {
+  return apiFetch(`/api/invoices/${invoiceId}`, { method: "PATCH", token, body });
 }
 
 export function createInvoice(token: string, body: InvoiceCreateInput): Promise<Invoice> {

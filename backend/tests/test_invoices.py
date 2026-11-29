@@ -4,6 +4,7 @@ from datetime import datetime
 import pytest
 
 from app.models.appointment import Appointment
+from app.models.catalog import Service
 from app.models.owner import Owner
 from app.models.pet import Pet
 from app.schemas.invoice import LineItemCreate
@@ -75,14 +76,18 @@ def test_create_invoice_with_appointment(client, auth_headers, owner, appointmen
 def test_create_invoice_with_appointment_auto_drafts_line_items(client, auth_headers, db_session, owner, appointment, monkeypatch):
     appointment.visit_notes = "Checkup, diagnosed with ear mites"
     appointment.prescription = "Antifungal cream"
+    db_session.add(Service(name="Consultation fee", price_cents=5000))
     db_session.flush()
 
     def fake_draft_line_items(notes, catalog):
         assert "Checkup, diagnosed with ear mites" in notes
-        assert "Antifungal cream" in notes
+        # Medications are billed from the structured prescription, never drafted by the AI.
+        assert "Antifungal cream" not in notes
+        assert [c.description for c in catalog] == ["Consultation fee"]
+        # Whatever price the model tries to set is ignored.
         return [
-            LineItemCreate(description="Consultation fee", quantity=1, unit_price_cents=5000),
-            LineItemCreate(description="Antifungal cream", quantity=1, unit_price_cents=1500),
+            LineItemCreate(description="Consultation fee", quantity=1, unit_price_cents=1),
+            LineItemCreate(description="Ear cleaning", quantity=1, unit_price_cents=99999),
         ]
 
     monkeypatch.setattr("app.services.invoice_drafting.draft_line_items", fake_draft_line_items)
@@ -96,8 +101,26 @@ def test_create_invoice_with_appointment_auto_drafts_line_items(client, auth_hea
     invoice_id = create.json()["id"]
 
     response = client.get(f"/api/invoices/{invoice_id}", headers=auth_headers)
-    descriptions = {item["description"] for item in response.json()["line_items"]}
-    assert descriptions == {"Consultation fee", "Antifungal cream"}
+    items = {item["description"]: item for item in response.json()["line_items"]}
+    assert set(items) == {"Consultation fee", "Ear cleaning"}
+    # Catalog service: priced by code from the price list.
+    assert items["Consultation fee"]["unit_price_cents"] == 5000
+    assert items["Consultation fee"]["price_pending"] is False
+    # Not in the catalog: no AI price is kept - it waits for a person to set one.
+    assert items["Ear cleaning"]["unit_price_cents"] == 0
+    assert items["Ear cleaning"]["price_pending"] is True
+
+    # An unpriced line blocks issuing until the price is entered.
+    blocked = client.patch(f"/api/invoices/{invoice_id}/status", json={"status": "issued"}, headers=auth_headers)
+    assert blocked.status_code == 422
+    assert "Ear cleaning" in blocked.json()["detail"]
+    client.patch(
+        f"/api/invoices/{invoice_id}/line-items/{items['Ear cleaning']['id']}",
+        json={"unit_price_cents": 1200},
+        headers=auth_headers,
+    )
+    issued = client.patch(f"/api/invoices/{invoice_id}/status", json={"status": "issued"}, headers=auth_headers)
+    assert issued.status_code == 200
 
 
 def test_create_invoice_with_appointment_without_notes_has_no_line_items(client, auth_headers, owner, appointment):
@@ -599,10 +622,13 @@ def test_delete_invoice_allowed_when_paid(client, auth_headers, owner):
     assert response.status_code == 204
 
 
-def test_draft_line_items(client, auth_headers, monkeypatch):
+def test_draft_line_items(client, auth_headers, db_session, monkeypatch):
+    db_session.add(Service(name="Rabies vaccine", price_cents=4500))
+    db_session.flush()
+
     def fake_draft_line_items(notes, catalog):
         assert notes == "Gave rabies vaccine"
-        return [LineItemCreate(description="Rabies vaccine", quantity=1, unit_price_cents=4500)]
+        return [LineItemCreate(description="rabies vaccine", quantity=1, unit_price_cents=1)]
 
     monkeypatch.setattr("app.api.invoices.draft_line_items", fake_draft_line_items)
 
@@ -612,7 +638,9 @@ def test_draft_line_items(client, auth_headers, monkeypatch):
         headers=auth_headers,
     )
     assert response.status_code == 200
-    assert response.json() == [{"description": "Rabies vaccine", "quantity": 1, "unit_price_cents": 4500}]
+    assert response.json() == [
+        {"description": "Rabies vaccine", "quantity": 1, "unit_price_cents": 4500, "price_pending": False}
+    ]
 
 
 def test_draft_line_items_requires_auth(client):

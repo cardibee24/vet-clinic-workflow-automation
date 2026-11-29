@@ -53,6 +53,12 @@ class Invoice(Base, UUIDPKMixin, TimestampMixin):
         ),
         nullable=True,
     )
+    # Snapshotted from clinic settings when the invoice is created, so later
+    # settings changes never rewrite an invoice that already exists.
+    currency: Mapped[str] = mapped_column(default="USD", server_default="USD")
+    tax_label: Mapped[str] = mapped_column(default="Tax", server_default="Tax")
+    tax_rate_bps: Mapped[int] = mapped_column(default=0, server_default="0")
+    discount_cents: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class InvoiceLineItem(Base, UUIDPKMixin, TimestampMixin):
@@ -62,3 +68,10 @@ class InvoiceLineItem(Base, UUIDPKMixin, TimestampMixin):
     description: Mapped[str] = mapped_column(nullable=False)
     quantity: Mapped[int] = mapped_column(nullable=False, default=1, server_default="1")
     unit_price_cents: Mapped[int] = mapped_column(nullable=False)
+    # Set when this line mirrors a prescription item; the sync keeps it in step.
+    prescription_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("prescription_items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # The price is a placeholder (0) because no catalog price existed. Issuing is
+    # blocked until someone enters the real price.
+    price_pending: Mapped[bool] = mapped_column(default=False, server_default="false")

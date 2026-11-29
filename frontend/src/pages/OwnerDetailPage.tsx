@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useToken } from "../auth/AuthContext";
 import { addPet, getOwner, type OwnerWithPets } from "../api/owners";
 import { deletePet, updatePet } from "../api/pets";
+import { ReminderPreferences } from "../components/ReminderPreferences";
 
 interface PetEditState {
   name: string;
@@ -148,6 +149,8 @@ export function OwnerDetailPage() {
       <p className="muted">
         {owner.email ?? "No email"} &middot; {owner.phone ?? "No phone"}
       </p>
+
+      <ReminderPreferences key={`${owner.preferred_channel}-${owner.reminders_opt_out}`} token={token} owner={owner} onSaved={refresh} />
 
       <h3>Pets</h3>
       {rowError && <p className="error-text">{rowError}</p>}

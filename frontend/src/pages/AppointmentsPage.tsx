@@ -1,3 +1,4 @@
+import { SlotPicker } from "../components/SlotPicker";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToken } from "../auth/AuthContext";
@@ -205,6 +206,7 @@ export function AppointmentsPage() {
               onChange={(e) => setScheduledAt(e.target.value)}
               required
             />
+            <SlotPicker token={token} value={scheduledAt} onPick={setScheduledAt} />
           </div>
           <div className="field">
             <label htmlFor="reason">Reason</label>

@@ -7,6 +7,8 @@ export interface Pet {
   species: string;
   breed: string | null;
   date_of_birth: string | null;
+  allergies?: string | null;
+  medical_alerts?: string | null;
 }
 
 export interface PetCreateInput {
@@ -22,6 +24,8 @@ export interface Owner {
   last_name: string;
   email: string | null;
   phone: string | null;
+  preferred_channel?: "sms" | "whatsapp" | "email" | null;
+  reminders_opt_out?: boolean;
 }
 
 export interface OwnerWithPets extends Owner {
@@ -40,6 +44,8 @@ export interface OwnerUpdateInput {
   last_name?: string;
   email?: string;
   phone?: string;
+  preferred_channel?: "sms" | "whatsapp" | "email" | null;
+  reminders_opt_out?: boolean;
 }
 
 export function listOwners(token: string): Promise<Owner[]> {

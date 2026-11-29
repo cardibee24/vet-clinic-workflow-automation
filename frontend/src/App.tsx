@@ -19,6 +19,15 @@ import { SelfCheckInPage } from "./pages/SelfCheckInPage";
 import { StaffPage } from "./pages/StaffPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
+import { ClinicProvider } from "./clinic/ClinicContext";
+import { MedicationsPage } from "./pages/MedicationsPage";
+import { ServicesPage } from "./pages/ServicesPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { RemindersPage } from "./pages/RemindersPage";
+import { KnowledgePage } from "./pages/KnowledgePage";
+import { ImportPage } from "./pages/ImportPage";
+import { PrescriptionPrintPage } from "./pages/PrescriptionPrintPage";
+import { ConsentPrintPage } from "./pages/ConsentPrintPage";
 
 function App() {
   return (
@@ -30,7 +39,10 @@ function App() {
           <Route path="/check-queue/:appointmentId" element={<CheckQueuePage />} />
           <Route path="/self-check-in" element={<SelfCheckInPage />} />
           <Route element={<ProtectedRoute />}>
+            <Route element={<ClinicProvider />}>
             <Route path="invoices/:invoiceId/print" element={<InvoicePrintPage />} />
+            <Route path="appointments/:appointmentId/prescription/print" element={<PrescriptionPrintPage />} />
+            <Route path="pets/:petId/consent/print" element={<ConsentPrintPage />} />
             <Route element={<Layout />}>
               <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="dashboard" element={<DashboardPage />} />
@@ -46,6 +58,13 @@ function App() {
               <Route path="account/password" element={<ChangePasswordPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="audit" element={<AuditLogPage />} />
+              <Route path="medications" element={<MedicationsPage />} />
+              <Route path="services" element={<ServicesPage />} />
+              <Route path="reminders" element={<RemindersPage />} />
+              <Route path="knowledge" element={<KnowledgePage />} />
+              <Route path="import" element={<ImportPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+            </Route>
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

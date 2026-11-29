@@ -122,6 +122,8 @@ def update_owner(
 ) -> Owner:
     owner = _get_owner_or_404(db, owner_id)
     updates = body.model_dump(exclude_unset=True)
+    if updates.get("reminders_opt_out", False) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "reminders_opt_out cannot be empty")
     changes = diff(owner, updates)
     for field, value in updates.items():
         setattr(owner, field, value)

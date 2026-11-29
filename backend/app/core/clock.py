@@ -11,8 +11,19 @@ from zoneinfo import ZoneInfo
 from app.config import get_settings
 
 
+# The Clinic settings page can change the timezone at runtime. It lives in the
+# process (like the rate limiter), loaded at startup and refreshed on save.
+_timezone_override: ZoneInfo | None = None
+
+
+def set_clinic_timezone(name: str | None) -> None:
+    """Apply the timezone saved in clinic settings (None -> fall back to CLINIC_TIMEZONE)."""
+    global _timezone_override
+    _timezone_override = ZoneInfo(name) if name else None
+
+
 def clinic_tz() -> ZoneInfo:
-    return ZoneInfo(get_settings().CLINIC_TIMEZONE)
+    return _timezone_override or ZoneInfo(get_settings().CLINIC_TIMEZONE)
 
 
 def utc_now() -> datetime:
@@ -27,6 +38,18 @@ def aware_utc(value: datetime) -> datetime:
 
 def clinic_today() -> date:
     return datetime.now(clinic_tz()).date()
+
+
+def clinic_now() -> datetime:
+    """Current clinic-local wall-clock time, naive. `Appointment.scheduled_at` is stored
+    in this form (the time as typed into the schedule form), unlike the UTC audit/check-in
+    timestamps - compare it with this, not with utc_now()."""
+    return datetime.now(clinic_tz()).replace(tzinfo=None)
+
+
+def local_naive_to_utc(value: datetime) -> datetime:
+    """A naive clinic-local wall-clock time as naive UTC."""
+    return value.replace(tzinfo=clinic_tz()).astimezone(UTC).replace(tzinfo=None)
 
 
 def clinic_day_of(value: datetime) -> date:

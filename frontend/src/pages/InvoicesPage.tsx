@@ -244,7 +244,7 @@ export function InvoicesPage() {
                     {STATUS_LABELS[invoice.status]}
                   </span>
                 </td>
-                <td>{formatMoney(invoice.total_cents)}</td>
+                <td>{formatMoney(invoice.total_cents, invoice.currency)}</td>
                 <td>{invoice.due_date ?? "—"}</td>
                 <td>{invoice.notes ?? "—"}</td>
                 <td>

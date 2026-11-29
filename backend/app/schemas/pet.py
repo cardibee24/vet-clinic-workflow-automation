@@ -9,6 +9,7 @@ class PetCreate(BaseModel):
     species: str
     breed: str | None = None
     date_of_birth: date | None = None
+    allergies: str | None = None
 
 
 class PetUpdate(BaseModel):
@@ -16,6 +17,7 @@ class PetUpdate(BaseModel):
     species: str | None = None
     breed: str | None = None
     date_of_birth: date | None = None
+    allergies: str | None = None
 
 
 class PetOut(BaseModel):
@@ -25,5 +27,7 @@ class PetOut(BaseModel):
     species: str
     breed: str | None
     date_of_birth: date | None
+    allergies: str | None = None
+    medical_alerts: str | None = None
 
     model_config = {"from_attributes": True}

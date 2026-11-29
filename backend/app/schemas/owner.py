@@ -1,8 +1,12 @@
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel
 
 from app.schemas.pet import PetOut
+
+
+Channel = Literal["sms", "whatsapp", "email"]
 
 
 class OwnerCreate(BaseModel):
@@ -10,6 +14,8 @@ class OwnerCreate(BaseModel):
     last_name: str
     email: str | None = None
     phone: str | None = None
+    preferred_channel: Channel | None = None
+    reminders_opt_out: bool = False
 
 
 class OwnerUpdate(BaseModel):
@@ -17,6 +23,8 @@ class OwnerUpdate(BaseModel):
     last_name: str | None = None
     email: str | None = None
     phone: str | None = None
+    preferred_channel: Channel | None = None
+    reminders_opt_out: bool | None = None
 
 
 class OwnerOut(BaseModel):
@@ -25,6 +33,8 @@ class OwnerOut(BaseModel):
     last_name: str
     email: str | None
     phone: str | None
+    preferred_channel: str | None = None
+    reminders_opt_out: bool = False
 
     model_config = {"from_attributes": True}
 

@@ -24,6 +24,11 @@ services:
     environment:
       ENVIRONMENT: production
 
+  worker:
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+
   frontend:
     ports: !reset []
     restart: unless-stopped

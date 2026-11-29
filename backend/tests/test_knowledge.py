@@ -52,7 +52,18 @@ def test_ask_returns_503_on_failure(client, auth_headers, monkeypatch):
 
 
 def test_retrieve_chunks_finds_relevant_document(db_session):
-    """Real retrieval (no mocking) - the "search" half of RAG. Assumes
-    `python -m app.ai.knowledge_ingest` has been run against this database."""
+    """Real retrieval (no mocking) - the "search" half of RAG. Indexes the starter
+    policy itself inside the test transaction, so it needs no pre-ingested database."""
+    from sqlalchemy import select
+
+    from app.ai.knowledge_ingest import index_document, seed_documents_from_disk
+    from app.models.knowledge import KnowledgeDocument
+
+    seed_documents_from_disk(db_session)
+    doc = db_session.execute(
+        select(KnowledgeDocument).where(KnowledgeDocument.name == "cancellation_policy")
+    ).scalar_one()
+    index_document(db_session, doc.name, doc.content)
+
     chunks = retrieve_chunks(db_session, "How much is the fee if I cancel my appointment last minute?", top_k=3)
     assert any(chunk.document == "cancellation_policy" for chunk in chunks)

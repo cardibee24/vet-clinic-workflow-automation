@@ -27,7 +27,13 @@ from app.schemas.appointment import (
 )
 from app.schemas.invoice import InvoiceOut
 from app.services.audit import diff, record_audit
-from app.services.invoice_drafting import appointment_notes_text, auto_draft_line_items
+from app.services.records import sync_weight_record
+from app.services.reminders import cancel_appointment_reminders, schedule_appointment_reminder
+from app.services.invoice_drafting import (
+    appointment_notes_text,
+    auto_draft_line_items,
+    get_or_create_invoice_for_appointment,
+)
 
 router = APIRouter()
 
@@ -79,21 +85,6 @@ def _get_waiting_appointments(db: Session) -> list[Appointment]:
     return list(db.execute(stmt).scalars().all())
 
 
-def _get_or_create_invoice_for_appointment(db: Session, appointment: Appointment) -> Invoice:
-    """The invoice this appointment bills to, creating one (as a draft) on first
-    use so saving vet notes is what starts the billing paper trail - staff
-    shouldn't have to separately remember to go create an invoice."""
-    existing = db.execute(select(Invoice).where(Invoice.appointment_id == appointment.id)).scalars().first()
-    if existing is not None:
-        return existing
-
-    pet = db.execute(select(Pet).where(Pet.id == appointment.pet_id)).scalar_one()
-    invoice = Invoice(owner_id=pet.owner_id, appointment_id=appointment.id)
-    db.add(invoice)
-    db.flush()
-    return invoice
-
-
 def _assign_ticket(db: Session, appointment: Appointment) -> None:
     """Give `appointment` the next ticket number for today's (clinic-local) queue.
 
@@ -124,6 +115,7 @@ def create_appointment(
     db.add(appointment)
     db.flush()
     record_audit(db, current_user, "create", "appointment", appointment.id, {"pet_id": body.pet_id})
+    schedule_appointment_reminder(db, appointment)
     return appointment
 
 
@@ -272,6 +264,8 @@ def update_appointment(
     if changes:
         record_audit(db, current_user, "update", "appointment", appointment.id, changes)
     db.flush()
+    if "scheduled_at" in changes:
+        schedule_appointment_reminder(db, appointment)  # moved: replace the old reminder
     return appointment
 
 
@@ -301,7 +295,7 @@ def update_appointment_notes(
     db.flush()
 
     if appointment_notes_text(appointment) is not None:
-        invoice = _get_or_create_invoice_for_appointment(db, appointment)
+        invoice = get_or_create_invoice_for_appointment(db, appointment)
         if invoice.status == InvoiceStatus.DRAFT:
             auto_draft_line_items(db, invoice, appointment)
 
@@ -325,6 +319,8 @@ def update_appointment_precheck(
     if changes:
         record_audit(db, current_user, "update_precheck", "appointment", appointment.id, changes)
     db.flush()
+    if "weight_kg" in updates:
+        sync_weight_record(db, appointment)
     return appointment
 
 
@@ -364,6 +360,7 @@ def update_appointment_status(
     )
     appointment.status = body.status
     db.flush()
+    cancel_appointment_reminders(db, appointment.id)  # no longer 'scheduled': nothing to remind about
     return appointment
 
 
@@ -386,5 +383,6 @@ def delete_appointment(
         )
 
     record_audit(db, current_user, "delete", "appointment", appointment.id, {"pet_id": appointment.pet_id})
+    cancel_appointment_reminders(db, appointment.id, delete_rows=True)
     db.delete(appointment)
     db.flush()
