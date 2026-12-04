@@ -4,6 +4,7 @@ export interface StaffMember {
   id: string;
   name: string;
   is_active: boolean;
+  bookable: boolean;
 }
 
 export interface WorkingAsResult {
@@ -27,14 +28,14 @@ export function listStaff(token: string): Promise<StaffMember[]> {
   return apiFetch("/api/staff", { token });
 }
 
-export function createStaff(token: string, name: string): Promise<StaffMember> {
-  return apiFetch("/api/staff", { method: "POST", token, body: { name } });
+export function createStaff(token: string, name: string, bookable = false): Promise<StaffMember> {
+  return apiFetch("/api/staff", { method: "POST", token, body: { name, bookable } });
 }
 
 export function updateStaff(
   token: string,
   staffId: string,
-  body: { name?: string; is_active?: boolean },
+  body: { name?: string; is_active?: boolean; bookable?: boolean },
 ): Promise<StaffMember> {
   return apiFetch(`/api/staff/${staffId}`, { method: "PATCH", token, body });
 }

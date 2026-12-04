@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { GlobalSearch } from "./GlobalSearch";
+import { TriageAlertBanner } from "./TriageAlertBanner";
 import { WorkingAs } from "./WorkingAs";
 
 export function Layout() {
@@ -9,6 +10,7 @@ export function Layout() {
 
   return (
     <>
+      <TriageAlertBanner />
       <nav className="app-nav">
         <NavLink to="/dashboard" className="brand">
           VetFlow
@@ -22,11 +24,17 @@ export function Layout() {
         <NavLink to="/appointments" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Appointments
         </NavLink>
+        <NavLink to="/calendar" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Calendar
+        </NavLink>
         <NavLink to="/invoices" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Invoices
         </NavLink>
         <NavLink to="/queue" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Queue
+        </NavLink>
+        <NavLink to="/insights" className={({ isActive }) => (isActive ? "active" : undefined)}>
+          Insights
         </NavLink>
         <NavLink to="/assistant" className={({ isActive }) => (isActive ? "active" : undefined)}>
           Assistant

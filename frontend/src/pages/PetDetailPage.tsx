@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useToken } from "../auth/AuthContext";
 import { APPOINTMENT_REASON_LABELS, listAppointments, type Appointment } from "../api/appointments";
 import { listOwners, type Owner, type Pet } from "../api/owners";
+import { AllergyPanel } from "../components/AllergyPanel";
 import {
   addVaccination,
   addWeight,
@@ -218,7 +219,7 @@ export function PetDetailPage() {
         <h3>Allergies and alerts</h3>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="allergies">Allergies</label>
+            <label htmlFor="allergies">Allergy note (free text, not checked)</label>
             <input id="allergies" value={allergies} onChange={(e) => { setAllergies(e.target.value); setSummarySaved(false); }} placeholder="e.g. Penicillin" />
           </div>
           <div className="field">
@@ -231,6 +232,8 @@ export function PetDetailPage() {
         </div>
         {summarySaved && <p className="muted">Saved.</p>}
       </div>
+
+      <AllergyPanel token={token} petId={petId} />
 
       <h3>Vaccinations</h3>
       <div className="card">

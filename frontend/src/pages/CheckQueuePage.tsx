@@ -98,6 +98,11 @@ export function CheckQueuePage() {
               {STATUS_LABELS[result.status] ?? result.status}
             </span>
           </p>
+          {result.urgent && (
+            <p className="error-text" role="alert">
+              <strong>Our team has been alerted.</strong> Please go to the front desk now.
+            </p>
+          )}
           {result.status === "checked_in" && result.position !== null ? (
             <p>
               You are <strong>#{result.position}</strong> of {result.total_waiting} waiting.

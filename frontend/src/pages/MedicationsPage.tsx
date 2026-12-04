@@ -4,12 +4,14 @@ import {
   createMedication,
   deleteMedication,
   importMedications,
+  applyStarterSafetyData,
   searchMedications,
   seedCommonDrugNames,
   updateMedication,
   type Medication,
 } from "../api/catalog";
 import { CsvImport } from "../components/CsvImport";
+import { MedicationStockSafety } from "../components/MedicationStockSafety";
 import { formatMoney, parseMoneyToCents } from "../lib/format";
 
 const SAMPLE_CSV = "name,generic_name,form,strength,price,active\nAmoxicillin,Amoxicillin,tablet,250 mg,1.50,yes\n";
@@ -34,6 +36,7 @@ export function MedicationsPage() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPrice, setEditPrice] = useState("");
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     searchMedications(token, query, showInactive)
@@ -107,6 +110,22 @@ export function MedicationsPage() {
     }
   }
 
+  async function handleStarterSafety() {
+    setError(null);
+    try {
+      const { changed } = await applyStarterSafetyData(token);
+      setMessage(
+        changed > 0
+          ? `Filled starter safety data on ${changed} drug(s). It is NOT marked reviewed - check each one under "Stock & safety".`
+          : "No formulary drugs matched the starter list (or they already have safety data).",
+      );
+      refresh();
+    } catch (err) {
+      setError(errorMessage(err, "Failed to apply starter safety data"));
+    }
+  }
+
+  const lowStock = meds.filter((m) => m.active && m.low_stock);
   const unpriced = meds.filter((m) => m.active && m.price_cents === null).length;
 
   return (
@@ -146,7 +165,7 @@ export function MedicationsPage() {
 
       <CsvImport
         title="Import your formulary (CSV)"
-        help="Columns: name (required), generic_name, form, strength, price, active. Rows matching an existing name + strength + form update its price instead of duplicating it."
+        help="Columns: name (required), generic_name, form, strength, price, active; optional stock, reorder_level, ingredient, drug_class, unsafe_species (e.g. cat;dog). Rows matching an existing name + strength + form update its price instead of duplicating it."
         sampleFilename="formulary-example.csv"
         sampleCsv={SAMPLE_CSV}
         run={(csv, dryRun) => importMedications(token, csv, dryRun)}
@@ -167,9 +186,17 @@ export function MedicationsPage() {
         <button type="button" className="secondary" onClick={() => void handleSeed()}>
           Add common drug names
         </button>
+        <button type="button" className="secondary" onClick={() => void handleStarterSafety()}>
+          Fill starter safety data
+        </button>
       </div>
       {message && <p className="muted">{message}</p>}
       {error && <p className="error-text">{error}</p>}
+      {lowStock.length > 0 && (
+        <p className="warning-text">
+          Low stock: {lowStock.map((m) => `${m.name} (${m.stock_quantity})`).join(", ")}
+        </p>
+      )}
       {unpriced > 0 && <p className="warning-text">{unpriced} medication(s) have no price yet.</p>}
 
       <div className="card">
@@ -181,11 +208,13 @@ export function MedicationsPage() {
               <th>Form</th>
               <th>Strength</th>
               <th>Price / unit</th>
+              <th>Stock</th>
+              <th>Safety data</th>
               <th />
             </tr>
           </thead>
           <tbody>
-            {meds.map((med) => (
+            {meds.flatMap((med) => [
               <tr key={med.id} style={med.active ? undefined : { opacity: 0.55 }}>
                 <td>{med.name}</td>
                 <td>{med.generic_name ?? "—"}</td>
@@ -206,6 +235,28 @@ export function MedicationsPage() {
                     <span className="price-missing">not set</span>
                   ) : (
                     formatMoney(med.price_cents)
+                  )}
+                </td>
+                <td>
+                  {med.stock_quantity === null ? (
+                    <span className="muted">not tracked</span>
+                  ) : (
+                    <>
+                      {med.stock_quantity}
+                      {med.low_stock && <span className="status-pill status-danger" style={{ marginLeft: 6 }}>low</span>}
+                    </>
+                  )}
+                </td>
+                <td>
+                  {med.drug_class || med.unsafe_species.length > 0 ? (
+                    <>
+                      {[med.drug_class, med.unsafe_species.length > 0 ? `unsafe: ${med.unsafe_species.join("/")}` : null]
+                        .filter(Boolean)
+                        .join("; ")}
+                      {!med.safety_verified && <span className="muted"> (unreviewed)</span>}
+                    </>
+                  ) : (
+                    <span className="muted">none</span>
                   )}
                 </td>
                 <td className="actions">
@@ -230,6 +281,9 @@ export function MedicationsPage() {
                       >
                         Set price
                       </button>
+                      <button type="button" className="secondary" onClick={() => setDetailId(detailId === med.id ? null : med.id)}>
+                        Stock &amp; safety
+                      </button>
                       <button
                         type="button"
                         className="secondary"
@@ -251,11 +305,20 @@ export function MedicationsPage() {
                     </>
                   )}
                 </td>
-              </tr>
-            ))}
+              </tr>,
+              ...(detailId === med.id
+                ? [
+                    <tr key={`${med.id}-detail`}>
+                      <td colSpan={8}>
+                        <MedicationStockSafety token={token} med={med} onChanged={refresh} />
+                      </td>
+                    </tr>,
+                  ]
+                : []),
+            ])}
             {meds.length === 0 && (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={8} className="muted">
                   No medications yet. Import your formulary above, or add the common drug names to start from.
                 </td>
               </tr>

@@ -32,7 +32,7 @@ def list_staff(db: Session = Depends(get_db), actor: Actor = Depends(get_actor))
 
 @router.post("", response_model=StaffOut, status_code=status.HTTP_201_CREATED)
 def create_staff(body: StaffCreate, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> StaffMember:
-    staff = StaffMember(name=_clean_name(body.name))
+    staff = StaffMember(name=_clean_name(body.name), bookable=body.bookable)
     db.add(staff)
     db.flush()
     record_audit(db, actor, "create", "staff", staff.id, {"name": staff.name})
@@ -50,6 +50,9 @@ def update_staff(
     if staff is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not found")
     updates = body.model_dump(exclude_unset=True)
+    for required in ("is_active", "bookable"):
+        if required in updates and updates[required] is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{required} cannot be empty")
     if "name" in updates:
         updates["name"] = _clean_name(updates["name"] or "")
     changes = diff(staff, updates)

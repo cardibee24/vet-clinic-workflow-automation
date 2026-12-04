@@ -10,6 +10,8 @@ import {
   type Holiday,
 } from "../api/clinic";
 import { useClinic } from "../clinic/ClinicContext";
+import { APPOINTMENT_REASON_LABELS } from "../api/appointments";
+import { RoomsCard } from "../components/RoomsCard";
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -256,6 +258,47 @@ export function SettingsPage() {
               ))}
             </ul>
           )}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Calendar and booking</h3>
+        <p className="muted">How long each visit type takes. Calendars use these to block the right amount of time.</p>
+        <div className="form-grid">
+          {Object.entries(APPOINTMENT_REASON_LABELS).map(([reason, label]) => (
+            <div className="field" key={reason}>
+              <label htmlFor={`dur-${reason}`}>{label} (minutes)</label>
+              <input
+                id={`dur-${reason}`}
+                type="number"
+                min={5}
+                max={480}
+                step={5}
+                value={form.visit_durations[reason] ?? 30}
+                onChange={(e) => set("visit_durations", { ...form.visit_durations, [reason]: Number(e.target.value) })}
+              />
+            </div>
+          ))}
+        </div>
+        <RoomsCard token={token} />
+        <h4>Online booking page</h4>
+        <label className="inline-check">
+          <input type="checkbox" checked={form.online_booking_enabled} onChange={(e) => set("online_booking_enabled", e.target.checked)} /> Let
+          clients book visits at <code>{window.location.origin}/book</code>
+        </label>
+        <p className="muted">
+          Clients identify themselves with their phone number and last name, can only add a visit to a free time (never see or change
+          anyone else's), and can't book emergencies.
+        </p>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="notice-hours">Minimum notice (hours)</label>
+            <input id="notice-hours" type="number" min={0} max={336} value={form.booking_min_notice_hours} onChange={(e) => set("booking_min_notice_hours", Number(e.target.value))} />
+          </div>
+          <div className="field">
+            <label htmlFor="horizon-days">Book up to this many days ahead</label>
+            <input id="horizon-days" type="number" min={1} max={365} value={form.booking_horizon_days} onChange={(e) => set("booking_horizon_days", Number(e.target.value))} />
+          </div>
         </div>
       </div>
 

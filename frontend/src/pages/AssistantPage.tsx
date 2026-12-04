@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { useToken } from "../auth/AuthContext";
 import { askAssistant, type AssistantResult } from "../api/assistant";
 
@@ -42,7 +43,7 @@ export function AssistantPage() {
             id="message"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder="e.g. What's the late-cancellation fee? / Is Tuesday at 2pm free? / My dog is limping"
+            placeholder="e.g. What's the late-cancellation fee? / Book Rex Doe for a checkup next Tuesday at 2pm with Dr Adams / Is Tuesday at 2pm free? / My dog is limping"
             required
           />
         </div>
@@ -56,6 +57,18 @@ export function AssistantPage() {
         <div className="card" style={{ marginTop: 24 }}>
           <span className="status-pill status-info">{INTENT_LABELS[result.intent] ?? result.intent}</span>
           <p style={{ marginTop: 12 }}>{result.reply}</p>
+          {result.booking && (
+            <div className="card" style={{ marginTop: 12 }}>
+              <strong>Booked</strong>
+              <div>
+                {result.booking.pet_name} ({result.booking.owner_name}) - {new Date(result.booking.scheduled_at).toLocaleString()}
+                , {result.booking.duration_minutes} min
+                {result.booking.vet_name ? ` with ${result.booking.vet_name}` : ""}
+                {result.booking.room_name ? ` in ${result.booking.room_name}` : ""}
+              </div>
+              <Link to={`/appointments/${result.booking.appointment_id}`}>Open appointment (cancel or edit there)</Link>
+            </div>
+          )}
         </div>
       )}
     </section>

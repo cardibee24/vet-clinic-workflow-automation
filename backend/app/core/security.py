@@ -10,13 +10,22 @@ settings = get_settings()
 
 TOKEN_TYPE = "bearer"
 
+# bcrypt only reads the first 72 bytes, and bcrypt>=5 raises ValueError past that.
+MAX_PASSWORD_BYTES = 72
+
 
 def hash_password(plain_password: str) -> str:
-    return bcrypt.hashpw(plain_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    encoded = plain_password.encode("utf-8")
+    if len(encoded) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"Password is longer than {MAX_PASSWORD_BYTES} bytes")
+    return bcrypt.hashpw(encoded, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    encoded = plain_password.encode("utf-8")
+    if len(encoded) > MAX_PASSWORD_BYTES:
+        return False  # could never have been set, so it cannot match
+    return bcrypt.checkpw(encoded, hashed_password.encode("utf-8"))
 
 
 def create_access_token(user_id: uuid.UUID, staff_id: uuid.UUID | None = None, minutes: int | None = None) -> str:

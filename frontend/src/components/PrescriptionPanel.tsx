@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { ApiError } from "../api/client";
 import {
   addPrescriptionItem,
   deletePrescriptionItem,
@@ -8,6 +9,7 @@ import {
   updatePrescriptionItem,
   type Medication,
   type PrescriptionItem,
+  type SafetyWarning,
 } from "../api/catalog";
 import { formatMoney, parseMoneyToCents } from "../lib/format";
 import { MedicationPicker } from "./MedicationPicker";
@@ -40,6 +42,9 @@ export function PrescriptionPanel({ token, appointmentId, onChanged }: Props) {
   const [staged, setStaged] = useState<Staged | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Danger warnings the prescriber must explicitly accept before the item is saved.
+  const [blocked, setBlocked] = useState<{ warnings: SafetyWarning[]; staged: Staged } | null>(null);
+  const [notices, setNotices] = useState<SafetyWarning[]>([]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editQuantity, setEditQuantity] = useState("1");
@@ -69,7 +74,7 @@ export function PrescriptionPanel({ token, appointmentId, onChanged }: Props) {
     }
   }
 
-  async function handleAdd(event: FormEvent) {
+  async function handleAdd(event: FormEvent, acknowledge = false) {
     event.preventDefault();
     if (!staged) return;
     const quantity = Number.parseInt(staged.quantity, 10);
@@ -86,18 +91,32 @@ export function PrescriptionPanel({ token, appointmentId, onChanged }: Props) {
       }
       priceCents = parsed;
     }
-    await act(
-      () =>
-        addPrescriptionItem(token, appointmentId, {
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await addPrescriptionItem(token, appointmentId, {
           ...(staged.medication ? { medication_id: staged.medication.id } : { name: staged.name, unit_price_cents: priceCents }),
           dose: staged.dose || undefined,
           frequency: staged.frequency || undefined,
           duration: staged.duration || undefined,
           quantity,
-        }),
-      "Failed to add to the prescription",
-    );
-    setStaged(null);
+          acknowledge_warnings: acknowledge || undefined,
+      });
+      setNotices(created.warnings);
+      setBlocked(null);
+      setStaged(null);
+      refresh();
+      onChanged?.();
+    } catch (err) {
+      const detail = err instanceof ApiError && err.status === 409 ? (err.detail as { warnings?: SafetyWarning[] } | undefined) : undefined;
+      if (detail?.warnings) {
+        setBlocked({ warnings: detail.warnings, staged });
+      } else {
+        setError(errorMessage(err, "Failed to add to the prescription"));
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   function startEdit(item: PrescriptionItem) {
@@ -252,6 +271,21 @@ export function PrescriptionPanel({ token, appointmentId, onChanged }: Props) {
           {staged.medication && staged.medication.price_cents === null && (
             <p className="warning-text">This medication has no price in the formulary yet.</p>
           )}
+          {blocked && (
+            <div className="card" role="alert" style={{ borderColor: "var(--danger, #c0392b)", marginTop: 12 }}>
+              <strong>Safety warning - review before prescribing</strong>
+              <ul>
+                {blocked.warnings.map((w) => (
+                  <li key={w.message} className={w.level === "danger" ? "error-text" : "muted"}>
+                    {w.message}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" disabled={busy} onClick={(e) => void handleAdd(e as unknown as FormEvent, true)}>
+                I have reviewed this - prescribe anyway
+              </button>
+            </div>
+          )}
           <div className="actions" style={{ marginTop: 12 }}>
             <button type="submit" disabled={busy}>
               Add to prescription
@@ -271,6 +305,15 @@ export function PrescriptionPanel({ token, appointmentId, onChanged }: Props) {
         </div>
       )}
 
+      {notices.length > 0 && (
+        <ul className="muted">
+          {notices.map((w) => (
+            <li key={w.message} className={w.level === "danger" ? "error-text" : w.level === "warning" ? "warning-text" : undefined}>
+              {w.message}
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <p className="error-text">{error}</p>}
       {items.length > 0 && (
         <div className="actions" style={{ marginTop: 12 }}>

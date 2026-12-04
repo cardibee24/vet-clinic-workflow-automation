@@ -10,6 +10,7 @@ export function StaffPage() {
   const token = useToken();
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [name, setName] = useState("");
+  const [bookable, setBookable] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function refresh() {
@@ -32,8 +33,9 @@ export function StaffPage() {
 
   async function handleAdd(event: FormEvent) {
     event.preventDefault();
-    await run(() => createStaff(token, name), "Failed to add");
+    await run(() => createStaff(token, name, bookable), "Failed to add");
     setName("");
+    setBookable(false);
   }
 
   return (
@@ -50,6 +52,10 @@ export function StaffPage() {
           <label htmlFor="staff-name">Name (a first name or nickname is fine)</label>
           <input id="staff-name" value={name} onChange={(e) => setName(e.target.value)} required />
         </div>
+        <label className="inline-check" style={{ marginTop: 8 }}>
+          <input type="checkbox" checked={bookable} onChange={(e) => setBookable(e.target.checked)} /> Takes appointments (gets a calendar
+          column - tick for the vet, not for reception)
+        </label>
         <button type="submit" style={{ marginTop: 12 }}>
           Add
         </button>
@@ -62,6 +68,7 @@ export function StaffPage() {
             <tr>
               <th>Name</th>
               <th>Status</th>
+              <th>Takes appointments</th>
               <th />
             </tr>
           </thead>
@@ -70,6 +77,16 @@ export function StaffPage() {
               <tr key={member.id}>
                 <td>{member.name}</td>
                 <td>{member.is_active ? "Active" : "Hidden from picker"}</td>
+                <td>
+                  <label className="inline-check">
+                    <input
+                      type="checkbox"
+                      checked={member.bookable}
+                      onChange={(e) => void run(() => updateStaff(token, member.id, { bookable: e.target.checked }), "Failed to update")}
+                    />{" "}
+                    {member.bookable ? "Yes" : "No"}
+                  </label>
+                </td>
                 <td className="actions">
                   <button
                     type="button"
@@ -85,7 +102,7 @@ export function StaffPage() {
             ))}
             {staff.length === 0 && (
               <tr>
-                <td colSpan={3} className="muted">
+                <td colSpan={4} className="muted">
                   No names yet.
                 </td>
               </tr>

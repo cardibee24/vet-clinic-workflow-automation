@@ -43,3 +43,20 @@ class ClinicSettings(Base, UUIDPKMixin, TimestampMixin):
     default_reminder_channel: Mapped[str] = mapped_column(default="sms", server_default="sms")
     appointment_reminder_hours: Mapped[int] = mapped_column(default=24, server_default="24")
     vaccination_reminder_days: Mapped[int] = mapped_column(default=7, server_default="7")
+
+    # Minutes a visit takes, by AppointmentReason value; missing reasons use DEFAULT_VISIT_MINUTES
+    # in app.services.scheduling.
+    visit_durations: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
+    # The public /book page. Off until the clinic turns it on.
+    online_booking_enabled: Mapped[bool] = mapped_column(default=False, server_default="false")
+    booking_min_notice_hours: Mapped[int] = mapped_column(default=2, server_default="2")
+    booking_horizon_days: Mapped[int] = mapped_column(default=60, server_default="60")
+
+
+class Room(Base, UUIDPKMixin, TimestampMixin):
+    """An exam/surgery room with its own calendar column."""
+
+    __tablename__ = "rooms"
+
+    name: Mapped[str] = mapped_column(nullable=False, unique=True)
+    active: Mapped[bool] = mapped_column(default=True, server_default="true")

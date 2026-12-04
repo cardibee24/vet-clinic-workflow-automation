@@ -1,5 +1,5 @@
 import { SlotPicker } from "../components/SlotPicker";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToken } from "../auth/AuthContext";
 import {
@@ -9,6 +9,8 @@ import {
   type AppointmentReason,
   type AppointmentStatus,
 } from "../api/appointments";
+import { listStaff, type StaffMember } from "../api/admin";
+import { listRooms, type Room } from "../api/clinic";
 import { useAppointmentDirectory, type DirectoryAppointment } from "../hooks/useAppointmentDirectory";
 import { usePetDirectory } from "../hooks/usePetDirectory";
 import { formatDateTime, statusPillClass } from "../lib/format";
@@ -43,11 +45,25 @@ export function AppointmentsPage() {
   const { appointments, loading, error, refresh } = useAppointmentDirectory(token);
   const petDirectory = usePetDirectory(token);
 
+
   const [petId, setPetId] = useState("");
   const [petQuery, setPetQuery] = useState("");
   const [petDropdownOpen, setPetDropdownOpen] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
   const [reason, setReason] = useState<AppointmentReason | "">("");
+  const [vets, setVets] = useState<StaffMember[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [staffId, setStaffId] = useState("");
+  const [roomId, setRoomId] = useState("");
+
+  useEffect(() => {
+    listStaff(token)
+      .then((all) => setVets(all.filter((m) => m.bookable && m.is_active)))
+      .catch(() => setVets([]));
+    listRooms(token)
+      .then((all) => setRooms(all.filter((r) => r.active)))
+      .catch(() => setRooms([]));
+  }, [token]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -107,11 +123,15 @@ export function AppointmentsPage() {
         pet_id: petId,
         scheduled_at: scheduledAt,
         reason: reason || undefined,
+        staff_id: staffId || undefined,
+        room_id: roomId || undefined,
       });
       setPetId("");
       setPetQuery("");
       setScheduledAt("");
       setReason("");
+      setStaffId("");
+      setRoomId("");
       refresh();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to create appointment");
@@ -206,7 +226,14 @@ export function AppointmentsPage() {
               onChange={(e) => setScheduledAt(e.target.value)}
               required
             />
-            <SlotPicker token={token} value={scheduledAt} onPick={setScheduledAt} />
+            <SlotPicker
+              token={token}
+              value={scheduledAt}
+              onPick={setScheduledAt}
+              reason={reason || undefined}
+              staffId={staffId || undefined}
+              roomId={roomId || undefined}
+            />
           </div>
           <div className="field">
             <label htmlFor="reason">Reason</label>
@@ -223,6 +250,32 @@ export function AppointmentsPage() {
               ))}
             </select>
           </div>
+          {vets.length > 0 && (
+            <div className="field">
+              <label htmlFor="appt-vet">Vet</label>
+              <select id="appt-vet" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
+                <option value="">Any free vet</option>
+                {vets.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {rooms.length > 0 && (
+            <div className="field">
+              <label htmlFor="appt-room">Room</label>
+              <select id="appt-room" value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+                <option value="">Any free room</option>
+                {rooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button type="submit" disabled={submitting || !petId || petDirectory.pets.length === 0}>
             {submitting ? "Scheduling..." : "Schedule appointment"}
           </button>

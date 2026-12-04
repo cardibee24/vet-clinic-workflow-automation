@@ -42,6 +42,18 @@ export interface Appointment {
   precheck_notes: string | null;
   visit_notes: string | null;
   prescription: string | null;
+  staff_id: string | null;
+  room_id: string | null;
+  duration_minutes: number;
+  source: string;
+  started_at: string | null;
+  completed_at: string | null;
+  symptoms: string | null;
+  triage_tier: number | null;
+  triage_source: string | null;
+  triage_red_flags: string[] | null;
+  triage_reasoning: string | null;
+  triage_acknowledged_at: string | null;
 }
 
 export interface QueueEntry {
@@ -51,6 +63,10 @@ export interface QueueEntry {
   checked_in_at: string | null;
   ticket_number: number | null;
   reason: AppointmentReason | null;
+  triage_tier: number | null;
+  symptoms: string | null;
+  red_flags: string[];
+  waiting_minutes: number | null;
 }
 
 export interface QueueSummary {
@@ -64,6 +80,22 @@ export interface AppointmentQueueStatus {
   ticket_number: number | null;
   position: number | null;
   total_waiting: number;
+  urgent: boolean;
+}
+
+export interface TriageAlert {
+  appointment_id: string;
+  ticket_number: number | null;
+  pet_id: string;
+  pet_name: string;
+  species: string;
+  owner_name: string;
+  owner_phone: string | null;
+  symptoms: string | null;
+  red_flags: string[];
+  reasoning: string | null;
+  triage_tier: number;
+  checked_in_at: string | null;
 }
 
 /** Formats a ticket number for display, e.g. 42 -> "Q-042". */
@@ -76,12 +108,18 @@ export interface AppointmentCreateInput {
   assigned_user_id?: string;
   scheduled_at: string;
   reason?: AppointmentReason;
+  staff_id?: string;
+  room_id?: string;
+  duration_minutes?: number;
 }
 
 export interface AppointmentUpdateInput {
   scheduled_at?: string;
   reason?: AppointmentReason;
   assigned_user_id?: string;
+  staff_id?: string | null;
+  room_id?: string | null;
+  duration_minutes?: number;
 }
 
 export function listAppointments(token: string): Promise<Appointment[]> {
@@ -162,9 +200,29 @@ export interface SelfCheckInInput {
   pet_id: string;
   last_name: string;
   reason?: AppointmentReason;
+  symptoms?: string;
+}
+
+export interface SelfCheckInResult {
+  id: string;
+  ticket_number: number | null;
+  /** Staff were alerted: send the client to the front desk now. */
+  urgent: boolean;
 }
 
 /** Public: no auth required, used by clients checking themselves in for a walk-in. */
-export function selfCheckIn(body: SelfCheckInInput): Promise<Appointment> {
+export function selfCheckIn(body: SelfCheckInInput): Promise<SelfCheckInResult> {
   return apiFetch("/api/appointments/self-check-in", { method: "POST", body });
+}
+
+export function listTriageAlerts(token: string): Promise<TriageAlert[]> {
+  return apiFetch("/api/appointments/alerts", { token });
+}
+
+export function acknowledgeTriageAlert(token: string, appointmentId: string, confirmedTier?: number): Promise<Appointment> {
+  return apiFetch(`/api/appointments/${appointmentId}/acknowledge-alert`, {
+    method: "POST",
+    token,
+    body: { confirmed_tier: confirmedTier ?? null },
+  });
 }

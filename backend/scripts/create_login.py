@@ -13,7 +13,7 @@ import sys
 from sqlalchemy import func, select
 
 from app.core.clock import utc_now
-from app.core.security import hash_password
+from app.core.security import MAX_PASSWORD_BYTES, hash_password
 from app.db.session import SessionLocal
 from app.models.user import User, UserRole
 from app.schemas.user import MIN_PASSWORD_LENGTH
@@ -33,6 +33,9 @@ def main() -> int:
         password = getpass.getpass(f"Password (min {MIN_PASSWORD_LENGTH} chars): ")
         if len(password) < MIN_PASSWORD_LENGTH or password != getpass.getpass("Repeat password: "):
             print("Password too short or doesn't match.", file=sys.stderr)
+            return 1
+        if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            print(f"Password too long (max {MAX_PASSWORD_BYTES} bytes).", file=sys.stderr)
             return 1
         db.add(
             User(

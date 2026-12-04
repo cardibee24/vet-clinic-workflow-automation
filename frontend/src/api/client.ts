@@ -2,10 +2,13 @@ import { API_BASE_URL } from "../config";
 
 export class ApiError extends Error {
   status: number;
+  /** The raw `detail` when the server sent an object (e.g. safety warnings). */
+  detail?: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -16,11 +19,15 @@ interface RequestOptions {
 }
 
 async function failure(response: Response): Promise<ApiError> {
-  const detail = await response
+  const raw = await response
     .json()
-    .then((data: { detail?: unknown }) => (typeof data.detail === "string" ? data.detail : undefined))
+    .then((data: { detail?: unknown }) => data.detail)
     .catch(() => undefined);
-  return new ApiError(response.status, detail ?? `Request failed with status ${response.status}`);
+  if (typeof raw === "string") return new ApiError(response.status, raw);
+  if (raw && typeof raw === "object" && typeof (raw as { message?: unknown }).message === "string") {
+    return new ApiError(response.status, (raw as { message: string }).message, raw);
+  }
+  return new ApiError(response.status, `Request failed with status ${response.status}`);
 }
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {

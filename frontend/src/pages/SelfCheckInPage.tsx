@@ -14,6 +14,7 @@ export function SelfCheckInPage() {
   const [matches, setMatches] = useState<PublicOwnerLookupResult[]>([]);
 
   const [reason, setReason] = useState<AppointmentReason | "">("");
+  const [symptoms, setSymptoms] = useState("");
   const [checkingInPetId, setCheckingInPetId] = useState<string | null>(null);
   const [checkInError, setCheckInError] = useState<string | null>(null);
 
@@ -38,6 +39,7 @@ export function SelfCheckInPage() {
     setPhone("");
     setLastName("");
     setReason("");
+    setSymptoms("");
     setCheckInError(null);
   }
 
@@ -45,7 +47,12 @@ export function SelfCheckInPage() {
     setCheckingInPetId(petId);
     setCheckInError(null);
     try {
-      const appointment = await selfCheckIn({ pet_id: petId, last_name: lastName, reason: reason || undefined });
+      const appointment = await selfCheckIn({
+        pet_id: petId,
+        last_name: lastName,
+        reason: reason || undefined,
+        symptoms: symptoms.trim() || undefined,
+      });
       navigate(`/check-queue/${appointment.id}`);
     } catch (err) {
       setCheckInError(err instanceof Error ? err.message : "Failed to check in");
@@ -105,6 +112,21 @@ export function SelfCheckInPage() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="field" style={{ marginBottom: 16 }}>
+            <label htmlFor="symptoms">What is going on today? (optional)</label>
+            <textarea
+              id="symptoms"
+              rows={3}
+              maxLength={1000}
+              value={symptoms}
+              onChange={(e) => setSymptoms(e.target.value)}
+              placeholder="e.g. vomiting since this morning, limping, ate something odd"
+            />
+            <span className="muted">
+              If it sounds urgent, our team is alerted straight away. In an emergency, please tell the front desk right now.
+            </span>
           </div>
 
           <p className="muted">Which pet are you checking in?</p>

@@ -61,8 +61,13 @@ def get_settings() -> Settings:
             "JWT_SECRET_KEY is still the default placeholder. "
             "Set a real secret via the JWT_SECRET_KEY environment variable before running in production."
         )
+    if settings.ENVIRONMENT == "production" and len(settings.JWT_SECRET_KEY.encode("utf-8")) < 32:
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be at least 32 bytes in production. "
+            'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+        )
     if settings.ENVIRONMENT == "production":
-        bad = [o for o in settings.BACKEND_CORS_ORIGINS if o == "*" or not o.startswith("https://")]
+        bad =[o for o in settings.BACKEND_CORS_ORIGINS if o == "*" or not o.startswith("https://")]
         if bad:
             raise RuntimeError(
                 f"BACKEND_CORS_ORIGINS must be explicit https:// origins in production (got {bad})."

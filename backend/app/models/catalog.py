@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import JSON, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base_class import Base
@@ -30,6 +30,47 @@ class Medication(Base, UUIDPKMixin, TimestampMixin):
     strength: Mapped[str | None] = mapped_column(nullable=True)  # "250 mg"
     price_cents: Mapped[int | None] = mapped_column(nullable=True)
     active: Mapped[bool] = mapped_column(default=True, server_default="true")
+
+    # Safety data - the clinic's own, vet-curated. Allergy checks match a pet's allergen
+    # against name / generic_name / ingredient / drug_class; species checks use unsafe_species.
+    ingredient: Mapped[str | None] = mapped_column(nullable=True)
+    drug_class: Mapped[str | None] = mapped_column(nullable=True)
+    unsafe_species: Mapped[list[str]] = mapped_column(JSON, default=list)
+    safety_note: Mapped[str | None] = mapped_column(nullable=True)
+    # False until a person at the clinic has reviewed this drug's safety data. Starter
+    # data we ship is never marked verified.
+    safety_verified: Mapped[bool] = mapped_column(default=False, server_default="false")
+
+    # Stock. stock_quantity is NULL when the clinic does not track this drug (no alerts,
+    # no deductions); reorder_level is the "running low" threshold.
+    stock_quantity: Mapped[int | None] = mapped_column(nullable=True)
+    reorder_level: Mapped[int | None] = mapped_column(nullable=True)
+
+    @property
+    def low_stock(self) -> bool:
+        """Tracked and either out of stock or at/below its reorder level."""
+        if self.stock_quantity is None:
+            return False
+        if self.stock_quantity <= 0:
+            return True
+        return self.reorder_level is not None and self.stock_quantity <= self.reorder_level
+
+
+class StockMovement(Base, UUIDPKMixin, TimestampMixin):
+    """Append-only ledger of every change to a tracked drug's stock."""
+
+    __tablename__ = "stock_movements"
+
+    medication_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("medications.id"), nullable=False, index=True)
+    delta: Mapped[int] = mapped_column(nullable=False)
+    quantity_after: Mapped[int] = mapped_column(nullable=False)
+    # initial | restock | adjustment | waste | prescribed | prescription_removed
+    reason: Mapped[str] = mapped_column(nullable=False)
+    appointment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[str | None] = mapped_column(nullable=True)
+    actor_name: Mapped[str | None] = mapped_column(nullable=True)
 
 
 class PrescriptionItem(Base, UUIDPKMixin, TimestampMixin):

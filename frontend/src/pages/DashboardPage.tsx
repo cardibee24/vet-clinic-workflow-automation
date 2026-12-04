@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { useToken } from "../auth/AuthContext";
 import { APPOINTMENT_REASON_LABELS, getQueue, type QueueSummary } from "../api/appointments";
+import { listLowStock, type Medication } from "../api/catalog";
 import { listInvoices, type Invoice } from "../api/invoices";
 import { listOwners, type Owner } from "../api/owners";
 import { useAppointmentDirectory } from "../hooks/useAppointmentDirectory";
@@ -32,6 +33,7 @@ export function DashboardPage() {
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [owners, setOwners] = useState<Owner[]>([]);
+  const [lowStock, setLowStock] = useState<Medication[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,6 +48,12 @@ export function DashboardPage() {
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to load dashboard"))
       .finally(() => setLoading(false));
+  }, [token]);
+
+  useEffect(() => {
+    listLowStock(token)
+      .then(setLowStock)
+      .catch(() => setLowStock([]));
   }, [token]);
 
   const todaysAppointments = appointments
@@ -68,6 +76,13 @@ export function DashboardPage() {
   return (
     <section>
       <h2>Dashboard</h2>
+      {lowStock.length > 0 && (
+        <div className="alert-banner" role="alert">
+          <strong>Low stock:</strong>{" "}
+          {lowStock.map((m) => `${m.name} (${m.stock_quantity === 0 ? "out" : m.stock_quantity} left)`).join(", ")}{" "}
+          <Link to="/medications">Manage stock</Link>
+        </div>
+      )}
 
       {isLoading && <p>Loading...</p>}
       {loadError && <p className="error-text">{loadError}</p>}

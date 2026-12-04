@@ -1,19 +1,20 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.clock import clinic_today, utc_now
+from app.core.clock import clinic_now, clinic_today, utc_now
 from app.core.deps import Actor, get_actor
 from app.core.rate_limit import public_rate_limit
 from app.db.session import get_db
-from app.models.appointment import Appointment, AppointmentStatus
+from app.models.appointment import Appointment, AppointmentReason, AppointmentStatus
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.owner import Owner
 from app.models.pet import Pet
 from app.models.user import User
 from app.schemas.appointment import (
+    AlertAcknowledge,
     AppointmentCreate,
     AppointmentNotesUpdate,
     AppointmentPrecheckUpdate,
@@ -23,10 +24,21 @@ from app.schemas.appointment import (
     AppointmentUpdate,
     QueueEntry,
     QueueSummary,
+    SelfCheckInOut,
     SelfCheckInRequest,
+    TriageAlert,
 )
 from app.schemas.invoice import InvoiceOut
 from app.services.audit import diff, record_audit
+from app.services.clinic_settings import get_clinic_settings
+from app.services.scheduling import (
+    SlotUnavailable,
+    check_available,
+    duration_for,
+    lock_calendar,
+    validate_resources,
+)
+from app.services.triage_intake import apply_assessment, assess_symptoms
 from app.services.records import sync_weight_record
 from app.services.reminders import cancel_appointment_reminders, schedule_appointment_reminder
 from app.services.invoice_drafting import (
@@ -76,11 +88,11 @@ def _require_assigned_user(db: Session, user_id: uuid.UUID) -> User:
 
 
 def _get_waiting_appointments(db: Session) -> list[Appointment]:
-    """Checked-in appointments not yet in progress, oldest check-in first."""
+    """Checked-in appointments not yet in progress: Tier 1 first, then oldest check-in."""
     stmt = (
         select(Appointment)
         .where(Appointment.status == AppointmentStatus.CHECKED_IN)
-        .order_by(Appointment.checked_in_at)
+        .order_by(case((Appointment.triage_tier == 1, 0), else_=1), Appointment.checked_in_at)
     )
     return list(db.execute(stmt).scalars().all())
 
@@ -101,6 +113,25 @@ def _assign_ticket(db: Session, appointment: Appointment) -> None:
     appointment.ticket_number = (highest or 0) + 1
 
 
+def _claim_calendar(
+    db: Session,
+    start,
+    minutes: int,
+    staff_id: uuid.UUID | None,
+    room_id: uuid.UUID | None,
+    exclude_id: uuid.UUID | None = None,
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Staff-entered bookings only conflict-check what staff actually named (a vet and/or a
+    room); with neither named it stays a plain unassigned entry. 409 when the named vet/room is busy."""
+    if staff_id is None and room_id is None:
+        return None, None
+    try:
+        validate_resources(db, staff_id, room_id)
+        return check_available(db, start, minutes, staff_id, room_id, exclude_id)
+    except SlotUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
 @router.post("", response_model=AppointmentOut, status_code=status.HTTP_201_CREATED)
 def create_appointment(
     body: AppointmentCreate,
@@ -111,7 +142,11 @@ def create_appointment(
     if body.assigned_user_id is not None:
         _require_assigned_user(db, body.assigned_user_id)
 
-    appointment = Appointment(**body.model_dump())
+    data = body.model_dump()
+    minutes = data.pop("duration_minutes") or duration_for(get_clinic_settings(db), body.reason)
+    lock_calendar(db)
+    staff_id, room_id = _claim_calendar(db, body.scheduled_at, minutes, data.pop("staff_id"), data.pop("room_id"))
+    appointment = Appointment(**data, staff_id=staff_id, room_id=room_id, duration_minutes=minutes)
     db.add(appointment)
     db.flush()
     record_audit(db, current_user, "create", "appointment", appointment.id, {"pet_id": body.pet_id})
@@ -119,16 +154,18 @@ def create_appointment(
     return appointment
 
 
-@router.post("/self-check-in", response_model=AppointmentOut, status_code=status.HTTP_201_CREATED)
+@router.post("/self-check-in", response_model=SelfCheckInOut, status_code=status.HTTP_201_CREATED)
 def self_check_in(
     body: SelfCheckInRequest,
     db: Session = Depends(get_db),
     _: None = Depends(public_rate_limit),
-) -> Appointment:
+) -> SelfCheckInOut:
     """Public: lets a client check themselves in for a walk-in, no login required.
 
     Creates the appointment already checked in, scheduled for right now -
-    there is no prior booking to attach to.
+    there is no prior booking to attach to. Symptoms typed at the kiosk are triaged
+    on the spot (red-flag rules first, then AI); a Tier 1 result raises a front-desk
+    alert (GET /appointments/alerts) and moves the visit to the head of the queue.
     """
     pet = _require_pet(db, body.pet_id)
     owner = db.execute(select(Owner).where(Owner.id == pet.owner_id)).scalar_one_or_none()
@@ -137,18 +174,30 @@ def self_check_in(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pet not found")
 
     now = utc_now()
+    reason = body.reason
+    symptoms = (body.symptoms or "").strip()
+    assessment = assess_symptoms(db, symptoms) if symptoms else None
+    if assessment is not None and assessment.tier == 1 and reason is None:
+        reason = AppointmentReason.EMERGENCY
     appointment = Appointment(
         pet_id=body.pet_id,
-        reason=body.reason,
-        scheduled_at=now,
+        reason=reason,
+        scheduled_at=clinic_now(),
+        duration_minutes=duration_for(get_clinic_settings(db), reason),
+        source="walk_in",
         status=AppointmentStatus.CHECKED_IN,
         checked_in_at=now,
     )
+    if assessment is not None:
+        apply_assessment(appointment, symptoms, assessment)
     _assign_ticket(db, appointment)
     db.add(appointment)
     db.flush()
-    record_audit(db, None, "self_check_in", "appointment", appointment.id, {"pet_id": body.pet_id})
-    return appointment
+    audit = {"pet_id": body.pet_id}
+    if assessment is not None and assessment.tier is not None:
+        audit["triage_tier"] = assessment.tier
+    record_audit(db, None, "self_check_in", "appointment", appointment.id, audit)
+    return SelfCheckInOut.model_validate(appointment).model_copy(update={"urgent": appointment.triage_tier == 1})
 
 
 @router.get("", response_model=list[AppointmentOut])
@@ -166,6 +215,7 @@ def get_queue(
     current_user: Actor = Depends(get_actor),
 ) -> QueueSummary:
     waiting = _get_waiting_appointments(db)
+    now = utc_now()
     entries = [
         QueueEntry(
             position=index + 1,
@@ -174,10 +224,78 @@ def get_queue(
             checked_in_at=appointment.checked_in_at,
             ticket_number=appointment.ticket_number,
             reason=appointment.reason,
+            triage_tier=appointment.triage_tier,
+            symptoms=appointment.symptoms,
+            red_flags=appointment.triage_red_flags or [],
+            waiting_minutes=(
+                max(int((now - appointment.checked_in_at).total_seconds() // 60), 0) if appointment.checked_in_at else None
+            ),
         )
         for index, appointment in enumerate(waiting)
     ]
     return QueueSummary(total_waiting=len(entries), entries=entries)
+
+
+@router.get("/alerts", response_model=list[TriageAlert])
+def list_triage_alerts(
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> list[TriageAlert]:
+    """Open front-desk alerts: checked-in Tier 1 visits nobody has acknowledged yet, oldest first.
+    The app polls this every few seconds from every staff screen."""
+    stmt = (
+        select(Appointment, Pet, Owner)
+        .join(Pet, Pet.id == Appointment.pet_id)
+        .join(Owner, Owner.id == Pet.owner_id)
+        .where(
+            Appointment.status == AppointmentStatus.CHECKED_IN,
+            Appointment.triage_tier == 1,
+            Appointment.triage_acknowledged_at.is_(None),
+        )
+        .order_by(Appointment.checked_in_at)
+    )
+    return [
+        TriageAlert(
+            appointment_id=appointment.id,
+            ticket_number=appointment.ticket_number,
+            pet_id=pet.id,
+            pet_name=pet.name,
+            species=pet.species,
+            owner_name=f"{owner.first_name} {owner.last_name}",
+            owner_phone=owner.phone,
+            symptoms=appointment.symptoms,
+            red_flags=appointment.triage_red_flags or [],
+            reasoning=appointment.triage_reasoning,
+            triage_tier=appointment.triage_tier,
+            checked_in_at=appointment.checked_in_at,
+        )
+        for appointment, pet, owner in db.execute(stmt).all()
+    ]
+
+
+@router.post("/{appointment_id}/acknowledge-alert", response_model=AppointmentOut)
+def acknowledge_triage_alert(
+    appointment_id: uuid.UUID,
+    body: AlertAcknowledge,
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> Appointment:
+    """Front desk has seen the alert. Optionally re-triage (`confirmed_tier` 2 or 3) once the
+    animal has been looked at - that also drops it from the head of the queue."""
+    appointment = _get_appointment_or_404(db, appointment_id)
+    if appointment.triage_tier is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This visit has no triage result to acknowledge")
+    changes: dict = {}
+    if body.confirmed_tier is not None and body.confirmed_tier != appointment.triage_tier:
+        changes["triage_tier"] = {"from": appointment.triage_tier, "to": body.confirmed_tier}
+        appointment.triage_tier = body.confirmed_tier
+        appointment.triage_source = "staff"
+    if appointment.triage_acknowledged_at is None:
+        appointment.triage_acknowledged_at = utc_now()
+        appointment.triage_acknowledged_by = current_user.name
+    record_audit(db, current_user, "acknowledge_triage_alert", "appointment", appointment.id, changes or None)
+    db.flush()
+    return appointment
 
 
 @router.get("/{appointment_id}", response_model=AppointmentOut)
@@ -208,6 +326,7 @@ def get_appointment_queue_status(
         ticket_number=appointment.ticket_number,
         position=position,
         total_waiting=len(waiting),
+        urgent=appointment.status == AppointmentStatus.CHECKED_IN and appointment.triage_tier == 1,
     )
 
 
@@ -237,6 +356,7 @@ def get_queue_status_by_ticket(
         ticket_number=appointment.ticket_number,
         position=position,
         total_waiting=len(waiting),
+        urgent=appointment.status == AppointmentStatus.CHECKED_IN and appointment.triage_tier == 1,
     )
 
 
@@ -257,6 +377,22 @@ def update_appointment(
     updates = body.model_dump(exclude_unset=True)
     if "assigned_user_id" in updates and updates["assigned_user_id"] is not None:
         _require_assigned_user(db, updates["assigned_user_id"])
+    for required in ("scheduled_at", "duration_minutes"):
+        if required in updates and updates[required] is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{required} cannot be empty")
+
+    # Moving, resizing or re-assigning an appointment re-checks the vet's and room's calendars.
+    if {"scheduled_at", "duration_minutes", "staff_id", "room_id"} & updates.keys():
+        new_start = updates.get("scheduled_at", appointment.scheduled_at)
+        new_minutes = updates.get("duration_minutes", appointment.duration_minutes)
+        new_staff = updates.get("staff_id", appointment.staff_id)
+        new_room = updates.get("room_id", appointment.room_id)
+        lock_calendar(db)
+        claimed_staff, claimed_room = _claim_calendar(db, new_start, new_minutes, new_staff, new_room, appointment.id)
+        if "staff_id" in updates or claimed_staff is not None:
+            updates["staff_id"] = claimed_staff
+        if "room_id" in updates or claimed_room is not None:
+            updates["room_id"] = claimed_room
 
     changes = diff(appointment, updates)
     for field, value in updates.items():
@@ -354,6 +490,10 @@ def update_appointment_status(
     if body.status == AppointmentStatus.CHECKED_IN:
         appointment.checked_in_at = utc_now()
         _assign_ticket(db, appointment)
+    elif body.status == AppointmentStatus.IN_PROGRESS:
+        appointment.started_at = utc_now()
+    elif body.status == AppointmentStatus.COMPLETED:
+        appointment.completed_at = utc_now()
     record_audit(
         db, current_user, "status_change", "appointment", appointment.id,
         {"status": {"from": appointment.status.value, "to": body.status.value}},

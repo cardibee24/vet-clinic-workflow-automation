@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Enum, ForeignKey, Index, text
+from sqlalchemy import JSON, Enum, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base_class import Base
@@ -77,3 +77,24 @@ class Appointment(Base, UUIDPKMixin, TimestampMixin):
     precheck_notes: Mapped[str | None] = mapped_column(nullable=True)
     visit_notes: Mapped[str | None] = mapped_column(nullable=True)
     prescription: Mapped[str | None] = mapped_column(nullable=True)
+
+    # Who sees the patient (a StaffMember with bookable=True) and where. Both optional;
+    # conflicts are checked per vet and per room (app.services.scheduling).
+    staff_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("staff_members.id"), nullable=True, index=True)
+    room_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("rooms.id"), nullable=True, index=True)
+    duration_minutes: Mapped[int] = mapped_column(nullable=False, default=30, server_default="30")
+    # How it got on the calendar: staff | online | assistant | walk_in
+    source: Mapped[str] = mapped_column(nullable=False, default="staff", server_default="staff")
+    # Consult timing (UTC, like checked_in_at): wait = started_at - checked_in_at,
+    # consult = completed_at - started_at.
+    started_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    # Symptoms the client typed at the kiosk and the urgency assessed from them.
+    symptoms: Mapped[str | None] = mapped_column(nullable=True)
+    triage_tier: Mapped[int | None] = mapped_column(nullable=True)
+    triage_source: Mapped[str | None] = mapped_column(nullable=True)  # rules | ai | staff
+    triage_red_flags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    triage_reasoning: Mapped[str | None] = mapped_column(nullable=True)
+    # A Tier 1 check-in stays an open front-desk alert until someone acknowledges it.
+    triage_acknowledged_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    triage_acknowledged_by: Mapped[str | None] = mapped_column(nullable=True)

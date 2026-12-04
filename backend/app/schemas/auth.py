@@ -1,13 +1,14 @@
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.core.security import MAX_PASSWORD_BYTES
 from app.models.user import UserRole
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=MAX_PASSWORD_BYTES)
 
 
 class Token(BaseModel):

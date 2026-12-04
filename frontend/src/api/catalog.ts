@@ -16,6 +16,30 @@ export interface Medication {
   strength: string | null;
   price_cents: number | null;
   active: boolean;
+  ingredient: string | null;
+  drug_class: string | null;
+  unsafe_species: string[];
+  safety_note: string | null;
+  safety_verified: boolean;
+  stock_quantity: number | null;
+  reorder_level: number | null;
+  low_stock: boolean;
+}
+
+export interface SafetyWarning {
+  level: "danger" | "warning" | "info";
+  code: string;
+  message: string;
+}
+
+export interface StockMovement {
+  id: string;
+  delta: number;
+  quantity_after: number;
+  reason: string;
+  note: string | null;
+  actor_name: string | null;
+  created_at: string;
 }
 
 export interface PrescriptionItem {
@@ -40,6 +64,7 @@ export interface PrescriptionItemInput {
   duration?: string;
   quantity?: number;
   instructions?: string;
+  acknowledge_warnings?: boolean;
 }
 
 export interface ImportResult {
@@ -93,7 +118,7 @@ export function searchMedications(token: string, q: string, includeInactive = fa
 
 export function createMedication(
   token: string,
-  body: Partial<Omit<Medication, "id" | "active">> & { name: string },
+  body: Partial<Omit<Medication, "id" | "active" | "low_stock">> & { name: string },
 ): Promise<Medication> {
   return apiFetch("/api/medications", { method: "POST", token, body });
 }
@@ -101,7 +126,7 @@ export function createMedication(
 export function updateMedication(
   token: string,
   id: string,
-  body: Partial<Omit<Medication, "id">>,
+  body: Partial<Omit<Medication, "id" | "low_stock" | "stock_quantity">>,
 ): Promise<Medication> {
   return apiFetch(`/api/medications/${id}`, { method: "PATCH", token, body });
 }
@@ -127,7 +152,7 @@ export function addPrescriptionItem(
   token: string,
   appointmentId: string,
   body: PrescriptionItemInput,
-): Promise<PrescriptionItem> {
+): Promise<PrescriptionItem & { warnings: SafetyWarning[] }> {
   return apiFetch(`/api/appointments/${appointmentId}/prescription-items`, { method: "POST", token, body });
 }
 
@@ -151,4 +176,60 @@ export function importClientsPets(token: string, csv: string, dryRun: boolean): 
 
 export function importHistory(token: string, csv: string, dryRun: boolean): Promise<ImportResult> {
   return apiFetch("/api/import/history", { method: "POST", token, body: { csv, dry_run: dryRun } });
+}
+
+// ---- stock & safety
+export function listLowStock(token: string): Promise<Medication[]> {
+  return apiFetch("/api/medications/low-stock", { token });
+}
+
+export function adjustStock(
+  token: string,
+  id: string,
+  body: { delta?: number; set_to?: number; reason?: string; note?: string },
+): Promise<Medication> {
+  return apiFetch(`/api/medications/${id}/stock`, { method: "POST", token, body });
+}
+
+export function listStockMovements(token: string, id: string): Promise<StockMovement[]> {
+  return apiFetch(`/api/medications/${id}/stock-movements`, { token });
+}
+
+export function applyStarterSafetyData(token: string): Promise<{ changed: number }> {
+  return apiFetch("/api/medications/apply-starter-safety-data", { method: "POST", token });
+}
+
+export interface MedicationCheck {
+  medication_id: string;
+  requires_acknowledgement: boolean;
+  warnings: SafetyWarning[];
+}
+
+export function checkMedication(token: string, petId: string, medicationId: string, quantity = 1): Promise<MedicationCheck> {
+  return apiFetch(`/api/pets/${petId}/medication-check?medication_id=${medicationId}&quantity=${quantity}`, { token });
+}
+
+export interface Allergy {
+  id: string;
+  pet_id: string;
+  allergen: string;
+  kind: "drug" | "food" | "environmental" | "other";
+  severity: "unknown" | "mild" | "moderate" | "severe";
+  reaction: string | null;
+}
+
+export function listAllergies(token: string, petId: string): Promise<Allergy[]> {
+  return apiFetch(`/api/pets/${petId}/allergies`, { token });
+}
+
+export function addAllergy(
+  token: string,
+  petId: string,
+  body: { allergen: string; kind: Allergy["kind"]; severity: Allergy["severity"]; reaction?: string },
+): Promise<Allergy> {
+  return apiFetch(`/api/pets/${petId}/allergies`, { method: "POST", token, body });
+}
+
+export function deleteAllergy(token: string, petId: string, allergyId: string): Promise<void> {
+  return apiFetch(`/api/pets/${petId}/allergies/${allergyId}`, { method: "DELETE", token });
 }

@@ -8,19 +8,23 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import Actor, get_actor
 from app.db.session import get_db
-from app.models.catalog import Medication, PrescriptionItem, Service
+from app.models.catalog import Medication, PrescriptionItem, Service, StockMovement
 from app.schemas.catalog import (
     CsvImportRequest,
     ImportResult,
     MedicationCreate,
     MedicationOut,
     MedicationUpdate,
+    StockAdjust,
+    StockMovementOut,
     ServiceCreate,
     ServiceOut,
     ServiceUpdate,
 )
 from app.services.audit import diff, record_audit
 from app.services.catalog_import import import_medications, import_services, seed_common_drug_names
+from app.services.safety import apply_starter_safety_data
+from app.services.stock import low_stock_medications, record_movement, set_stock
 
 services_router = APIRouter()
 medications_router = APIRouter()
@@ -150,11 +154,34 @@ def search_medications(
 def create_medication(
     body: MedicationCreate, db: Session = Depends(get_db), current_user: Actor = Depends(get_actor)
 ) -> Medication:
-    med = Medication(**body.model_dump())
+    data = body.model_dump()
+    starting_stock = data.pop("stock_quantity")
+    for non_null in ("unsafe_species", "safety_verified"):
+        if data[non_null] is None:
+            del data[non_null]
+    med = Medication(**data)
     db.add(med)
     db.flush()
+    if starting_stock is not None:
+        set_stock(db, med, starting_stock, current_user.name, "Starting stock")
     record_audit(db, current_user, "create", "medication", med.id, {"name": med.name, "price_cents": med.price_cents})
     return med
+
+
+@medications_router.get("/low-stock", response_model=list[MedicationOut])
+def list_low_stock(db: Session = Depends(get_db), current_user: Actor = Depends(get_actor)) -> list[Medication]:
+    """Tracked drugs that are out of stock or at/below their reorder level, lowest first."""
+    return low_stock_medications(db)
+
+
+@medications_router.post("/apply-starter-safety-data")
+def apply_starter_safety(db: Session = Depends(get_db), current_user: Actor = Depends(get_actor)) -> dict[str, int]:
+    """Fill drug class / unsafe-species for a few well-documented hazards (permethrin and paracetamol
+    in cats, NSAIDs in dogs and cats, common antibiotic and steroid classes) on formulary rows that
+    have no safety data. Never marks anything verified: the clinic must review it."""
+    changed = apply_starter_safety_data(db)
+    record_audit(db, current_user, "seed_safety", "medication", None, {"changed": changed})
+    return {"changed": changed}
 
 
 @medications_router.post("/import", response_model=ImportResult)
@@ -188,6 +215,9 @@ def update_medication(
     for required in ("name", "active"):
         if required in updates and updates[required] is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{required} cannot be empty")
+    for non_null in ("unsafe_species", "safety_verified"):
+        if non_null in updates and updates[non_null] is None:
+            del updates[non_null]
     changes = diff(med, updates)
     for field, value in updates.items():
         setattr(med, field, value)
@@ -195,6 +225,57 @@ def update_medication(
         record_audit(db, current_user, "update", "medication", med.id, changes)
     db.flush()
     return med
+
+
+_MANUAL_STOCK_REASONS = {"restock", "adjustment", "waste"}
+
+
+@medications_router.post("/{medication_id}/stock", response_model=MedicationOut)
+def adjust_medication_stock(
+    medication_id: uuid.UUID,
+    body: StockAdjust,
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> Medication:
+    """Restock or correct stock. `delta` adds/removes; `set_to` recounts to an exact quantity
+    (and starts tracking a drug that was not tracked yet)."""
+    med = _get_medication_or_404(db, medication_id)
+    if (body.delta is None) == (body.set_to is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Send exactly one of delta or set_to")
+    if body.set_to is not None:
+        set_stock(db, med, body.set_to, current_user.name, body.note)
+    else:
+        if body.reason not in _MANUAL_STOCK_REASONS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "reason must be restock, adjustment or waste")
+        if med.stock_quantity is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Stock is not tracked for this drug yet - set a starting quantity first"
+            )
+        if med.stock_quantity + body.delta < 0:
+            raise HTTPException(status.HTTP_409_CONFLICT, "That would take stock below zero")
+        record_movement(db, med, body.delta, body.reason, current_user.name, note=body.note)
+    record_audit(
+        db, current_user, "stock", "medication", med.id,
+        {"name": med.name, "delta": body.delta, "set_to": body.set_to, "reason": body.reason},
+    )
+    return med
+
+
+@medications_router.get("/{medication_id}/stock-movements", response_model=list[StockMovementOut])
+def list_stock_movements(
+    medication_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: Actor = Depends(get_actor),
+) -> list[StockMovement]:
+    _get_medication_or_404(db, medication_id)
+    stmt = (
+        select(StockMovement)
+        .where(StockMovement.medication_id == medication_id)
+        .order_by(StockMovement.created_at.desc(), StockMovement.id)
+        .limit(limit)
+    )
+    return list(db.execute(stmt).scalars().all())
 
 
 @medications_router.delete("/{medication_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -73,6 +73,8 @@ export function QueuePage() {
                 <th>Owner</th>
                 <th>Checked in</th>
                 <th>Reason</th>
+                <th>Urgency</th>
+                <th>Waiting</th>
                 <th></th>
               </tr>
             </thead>
@@ -88,6 +90,16 @@ export function QueuePage() {
                     <td>{pet?.ownerName ?? "Unknown owner"}</td>
                     <td>{entry.checked_in_at ? formatDateTime(entry.checked_in_at) : "—"}</td>
                     <td>{entry.reason ? APPOINTMENT_REASON_LABELS[entry.reason] : "—"}</td>
+                    <td>
+                      {entry.triage_tier !== null && (
+                        <span className={`status-pill ${entry.triage_tier === 1 ? "status-danger" : entry.triage_tier === 2 ? "status-warning" : "status-info"}`}>
+                          Tier {entry.triage_tier}
+                        </span>
+                      )}
+                      {entry.red_flags.length > 0 && <div className="muted">{entry.red_flags.join(", ")}</div>}
+                      {entry.symptoms && <div className="muted">&ldquo;{entry.symptoms}&rdquo;</div>}
+                    </td>
+                    <td>{entry.waiting_minutes !== null ? `${entry.waiting_minutes} min` : "—"}</td>
                     <td>
                       <div className="actions">
                         <button
@@ -115,7 +127,7 @@ export function QueuePage() {
               })}
               {queue.entries.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={9} className="muted">
                     Nobody is waiting right now.
                   </td>
                 </tr>

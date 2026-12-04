@@ -14,3 +14,5 @@ class StaffMember(Base, UUIDPKMixin, TimestampMixin):
 
     name: Mapped[str] = mapped_column(nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # Takes appointments: gets a calendar column and can be booked (the vet, not the reception assistant).
+    bookable: Mapped[bool] = mapped_column(default=False, server_default="false")

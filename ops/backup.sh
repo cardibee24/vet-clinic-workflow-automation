@@ -8,8 +8,8 @@
 # pruned after BACKUP_KEEP_DAYS (default 30). A backup you have never restored is
 # not a backup: run ops/restore-test.sh regularly.
 #
-# These files sit on the SAME machine as the database. Copy /backups off-site
-# (another disk, cloud bucket) or a lost disk loses both.
+# These files sit on the SAME machine as the database; the compose "offsite"
+# service (ops/offsite-backup.sh) uploads them encrypted to cloud storage.
 set -eu
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"

@@ -1,11 +1,14 @@
 """CSV import for the formulary and the service price list, plus the names-only drug seed."""
 
+import re
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.catalog import Medication, Service
 from app.schemas.catalog import ImportResult, ImportRowError
 from app.services.csv_import import parse_bool, parse_csv, parse_price_cents
+from app.services.stock import set_stock
 
 # Drug NAMES only. Deliberately no doses, strengths or prices: those are the clinic's
 # and the vet's call, and a wrong number here could end up on a prescription or a bill.
@@ -40,7 +43,24 @@ _MED_ALIASES = {
     "generic": "generic_name", "generic_name": "generic_name", "dosage_form": "form",
     "unit_price": "price", "selling_price": "price", "price_per_unit": "price",
     "status": "active",
+    "active_ingredient": "ingredient", "class": "drug_class", "drug_group": "drug_class",
+    "unsafe_for": "unsafe_species", "not_for": "unsafe_species", "contraindicated_species": "unsafe_species",
+    "qty": "stock", "quantity": "stock", "on_hand": "stock", "stock_quantity": "stock",
+    "reorder": "reorder_level", "min_stock": "reorder_level", "reorder_point": "reorder_level",
 }
+
+
+def _parse_count(value: str, label: str) -> int | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        count = int(float(value))
+    except ValueError:
+        raise ValueError(f"{label} must be a whole number, got {value!r}") from None
+    if count < 0:
+        raise ValueError(f"{label} cannot be negative")
+    return count
 
 
 def _norm(value: str | None) -> str:
@@ -62,6 +82,8 @@ def import_medications(db: Session, csv_text: str, dry_run: bool) -> ImportResul
                 raise ValueError("name is empty")
             price = parse_price_cents(row.get("price", "")) if "price" in row else None
             active = parse_bool(row.get("active", ""), default=True)
+            stock = _parse_count(row.get("stock", ""), "stock")
+            reorder = _parse_count(row.get("reorder_level", ""), "reorder_level")
         except ValueError as exc:
             result.errors.append(ImportRowError(row=line_no, message=str(exc)))
             continue
@@ -71,11 +93,23 @@ def import_medications(db: Session, csv_text: str, dry_run: bool) -> ImportResul
             "form": row.get("form") or None,
             "strength": row.get("strength") or None,
         }
+        safety = {
+            "ingredient": row.get("ingredient") or None,
+            "drug_class": row.get("drug_class") or None,
+            "safety_note": row.get("safety_note") or None,
+        }
+        unsafe = sorted({sp.strip().lower() for sp in re.split(r"[;,|]", row.get("unsafe_species", "")) if sp.strip()})
         key = (_norm(name), _norm(fields["strength"]), _norm(fields["form"]))
         current = existing.get(key)
         if current is None:
-            med = Medication(name=name, price_cents=price, active=active, **fields)
+            med = Medication(
+                name=name, price_cents=price, active=active, reorder_level=reorder,
+                unsafe_species=unsafe, **fields, **safety,
+            )
             db.add(med)
+            db.flush()
+            if stock is not None:
+                set_stock(db, med, stock, "CSV import", "Starting stock (import)")
             existing[key] = med
             result.created += 1
         else:
@@ -86,6 +120,15 @@ def import_medications(db: Session, csv_text: str, dry_run: bool) -> ImportResul
                 current.price_cents = price
             if "active" in row:
                 current.active = active
+            for field, value in safety.items():
+                if value:
+                    setattr(current, field, value)
+            if unsafe:
+                current.unsafe_species = unsafe
+            if reorder is not None:
+                current.reorder_level = reorder
+            if stock is not None:
+                set_stock(db, current, stock, "CSV import", "Recount (import)")
             result.updated += 1
     db.flush()
     if dry_run:

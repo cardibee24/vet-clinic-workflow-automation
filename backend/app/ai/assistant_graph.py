@@ -19,34 +19,29 @@ This is the "router" pattern: one classifier node picks which branch handles
 the request, rather than every message taking the same fixed path (that
 fixed-path shape is what app.ai.knowledge_qa alone does).
 
-The booking branch only checks/suggests availability - it does not create a
-real appointment, since that would need resolving an owner/pet name from
-free text first, which is a separate feature.
+The booking branch really books: the model only extracts fields (pet name, owner
+last name, time, visit type, vet); app.ai.assistant_booking resolves the pet, checks the
+vet's and room's calendars and creates the appointment - or asks / suggests other times.
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Literal, TypedDict
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.assistant_booking import attempt_booking
 from app.ai.knowledge_qa import answer_question
 from app.ai.red_flags import DISCLAIMER, detect_red_flags
 from app.ai.triage_graph import run_triage
 from app.core.clock import clinic_tz
 from app.config import get_settings
-from app.models.appointment import Appointment, AppointmentStatus
 
 logger = logging.getLogger(__name__)
-
-_SLOT_MINUTES = 30
-_BUSINESS_HOURS = (9, 17)
-_MAX_SUGGESTIONS = 3
 
 _INTENT_PROMPT = ChatPromptTemplate.from_messages(
     [
@@ -70,14 +65,18 @@ _BOOKING_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            "Extract the requested appointment date/time and reason from the "
-            "message. Today's date is {today}. If the message doesn't clearly "
-            "state a date and time, set needs_clarification to true and write a "
-            "specific clarifying question rather than guessing.\n\n"
+            "Extract the appointment being requested from the message. Today's "
+            "date is {today}. If the message doesn't clearly state a date and "
+            "time, set needs_clarification to true and write a specific "
+            "clarifying question rather than guessing. Never invent a pet name, "
+            "owner name or vet that the message does not contain - use null.\n\n"
             "Respond with ONLY a JSON object matching this schema, no other text:\n"
-            '{{"requested_datetime": ISO 8601 datetime string or null, "reason": '
-            'string or null, "needs_clarification": boolean, "clarifying_question": '
-            'string or null}}',
+            '{{"requested_datetime": ISO 8601 datetime string (no timezone) or null, '
+            '"reason": one of checkup, vaccination, surgery, dental, follow_up, '
+            'emergency, diagnostic, or null, "pet_name": string or null, '
+            '"owner_last_name": string or null, "vet_name": string or null, '
+            '"check_only": true if they only ask whether a time is free and do not ask to book, '
+            'false if they want it booked, "needs_clarification": boolean, "clarifying_question": string or null}}',
         ),
         ("human", "{message}"),
     ]
@@ -89,16 +88,21 @@ class IntentClassification(BaseModel):
 
 
 class BookingExtraction(BaseModel):
-    requested_datetime: datetime | None
-    reason: str | None
-    needs_clarification: bool
-    clarifying_question: str | None
+    requested_datetime: datetime | None = None
+    reason: str | None = None
+    pet_name: str | None = None
+    owner_last_name: str | None = None
+    vet_name: str | None = None
+    check_only: bool = False
+    needs_clarification: bool = False
+    clarifying_question: str | None = None
 
 
 class AssistantState(TypedDict):
     message: str
     intent: str | None
     reply: str | None
+    booking: dict | None
 
 
 def _classify_intent(state: AssistantState) -> AssistantState:
@@ -123,35 +127,7 @@ def _route_by_intent(state: AssistantState) -> str:
     return state["intent"] or "policy"
 
 
-def _is_slot_taken(db: Session, when: datetime) -> bool:
-    window_start = when - timedelta(minutes=_SLOT_MINUTES // 2)
-    window_end = when + timedelta(minutes=_SLOT_MINUTES // 2)
-    stmt = (
-        select(Appointment.id)
-        .where(
-            Appointment.scheduled_at >= window_start,
-            Appointment.scheduled_at < window_end,
-            Appointment.status.notin_([AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW]),
-        )
-        .limit(1)
-    )
-    return db.execute(stmt).first() is not None
-
-
-def _suggest_available_times(db: Session, requested: datetime) -> list[datetime]:
-    """Look for open slots later the same business day, in fixed increments."""
-    suggestions: list[datetime] = []
-    day_start = requested.replace(hour=_BUSINESS_HOURS[0], minute=0, second=0, microsecond=0)
-    day_end = requested.replace(hour=_BUSINESS_HOURS[1], minute=0, second=0, microsecond=0)
-    candidate = max(requested, day_start)
-    while candidate < day_end and len(suggestions) < _MAX_SUGGESTIONS:
-        candidate += timedelta(minutes=_SLOT_MINUTES)
-        if candidate < day_end and not _is_slot_taken(db, candidate):
-            suggestions.append(candidate)
-    return suggestions
-
-
-def build_assistant_graph(db: Session):
+def build_assistant_graph(db: Session, actor=None):
     def _answer_policy(state: AssistantState) -> AssistantState:
         result = answer_question(db, state["message"])
         reply = result.answer
@@ -173,24 +149,20 @@ def build_assistant_graph(db: Session):
             logger.exception("Groq call failed while extracting booking details")
             raise
 
-        if extraction.needs_clarification or extraction.requested_datetime is None:
-            reply = extraction.clarifying_question or "What date and time did you have in mind?"
-            return {**state, "reply": reply}
+        if extraction.needs_clarification and extraction.clarifying_question:
+            return {**state, "reply": extraction.clarifying_question}
 
-        if not _is_slot_taken(db, extraction.requested_datetime):
-            reply = (
-                f"{extraction.requested_datetime.strftime('%A, %B %d at %I:%M %p')} is available. "
-                "(This only checks availability - no appointment has been booked.)"
-            )
-        else:
-            alternatives = _suggest_available_times(db, extraction.requested_datetime)
-            if alternatives:
-                times = ", ".join(t.strftime("%I:%M %p") for t in alternatives)
-                reply = f"That time is already booked. Nearby open times the same day: {times}."
-            else:
-                reply = "That time is already booked, and there's no other open slot later that day."
-
-        return {**state, "reply": reply}
+        outcome = attempt_booking(
+            db,
+            actor,
+            requested=extraction.requested_datetime,
+            reason_text=extraction.reason,
+            pet_name=extraction.pet_name,
+            owner_last_name=extraction.owner_last_name,
+            vet_name=extraction.vet_name,
+            check_only=extraction.check_only,
+        )
+        return {**state, "reply": outcome.reply, "booking": outcome.booking}
 
     def _handle_triage(state: AssistantState) -> AssistantState:
         result = run_triage(db, state["message"])
@@ -219,7 +191,7 @@ def build_assistant_graph(db: Session):
     return graph.compile()
 
 
-def run_assistant(db: Session, message: str) -> AssistantState:
-    graph = build_assistant_graph(db)
-    initial_state: AssistantState = {"message": message, "intent": None, "reply": None}
+def run_assistant(db: Session, message: str, actor=None) -> AssistantState:
+    graph = build_assistant_graph(db, actor)
+    initial_state: AssistantState = {"message": message, "intent": None, "reply": None, "booking": None}
     return graph.invoke(initial_state)

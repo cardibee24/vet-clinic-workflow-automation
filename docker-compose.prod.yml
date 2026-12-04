@@ -9,6 +9,8 @@
 #   - Backend runs with ENVIRONMENT=production (refuses the default JWT secret and
 #     non-https CORS origins, hides /docs, sends HSTS).
 #   - A backup sidecar dumps the database nightly (see ops/backup.sh).
+#   - An offsite sidecar uploads those dumps, encrypted, to cloud storage
+#     (see ops/offsite-backup.sh). Needs RESTIC_* settings in the root .env.
 #
 # Required in the root .env: CLINIC_DOMAIN, POSTGRES_PASSWORD (not the default).
 # Required in backend/.env: JWT_SECRET_KEY, BACKEND_CORS_ORIGINS=["https://<CLINIC_DOMAIN>"],
@@ -68,6 +70,25 @@ services:
       postgres:
         condition: service_healthy
 
+  offsite:
+    image: restic/restic:0.17.3
+    container_name: vet-clinic-offsite
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/ops/offsite-backup.sh", "loop"]
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY for off-site backups}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?set RESTIC_PASSWORD for off-site backups}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      OFFSITE_KEEP_DAILY: ${BACKUP_KEEP_DAYS:-30}
+    volumes:
+      - ./ops:/ops:ro
+      - ./backups:/backups:ro
+      - restic_cache:/root/.cache/restic
+    depends_on:
+      - backup
+
 volumes:
+  restic_cache:
   caddy_data:
   caddy_config:

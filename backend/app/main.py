@@ -11,9 +11,12 @@ from app.api import (
     assistant,
     audit,
     auth,
+    booking,
+    calendar,
     catalog,
     health,
     imports,
+    insights,
     invoices,
     knowledge,
     owners,
@@ -21,6 +24,7 @@ from app.api import (
     prescriptions,
     records,
     reminders,
+    rooms,
     settings as clinic_settings_api,
     staff,
     triage,
@@ -139,3 +143,7 @@ app.include_router(clinic_settings_api.router, prefix="/api/settings", tags=["se
 app.include_router(records.router, prefix="/api/pets", tags=["records"])
 app.include_router(reminders.router, prefix="/api/reminders", tags=["reminders"])
 app.include_router(imports.router, prefix="/api/import", tags=["import"])
+app.include_router(rooms.router, prefix="/api/rooms", tags=["rooms"])
+app.include_router(calendar.router, prefix="/api/calendar", tags=["calendar"])
+app.include_router(booking.router, prefix="/api/booking", tags=["booking"])
+app.include_router(insights.router, prefix="/api/insights", tags=["insights"])

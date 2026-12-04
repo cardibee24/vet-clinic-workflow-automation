@@ -28,6 +28,9 @@ import { KnowledgePage } from "./pages/KnowledgePage";
 import { ImportPage } from "./pages/ImportPage";
 import { PrescriptionPrintPage } from "./pages/PrescriptionPrintPage";
 import { ConsentPrintPage } from "./pages/ConsentPrintPage";
+import { CalendarPage } from "./pages/CalendarPage";
+import { InsightsPage } from "./pages/InsightsPage";
+import { BookPage } from "./pages/BookPage";
 
 function App() {
   return (
@@ -38,6 +41,7 @@ function App() {
           <Route path="/check-queue" element={<CheckQueuePage />} />
           <Route path="/check-queue/:appointmentId" element={<CheckQueuePage />} />
           <Route path="/self-check-in" element={<SelfCheckInPage />} />
+          <Route path="/book" element={<BookPage />} />
           <Route element={<ProtectedRoute />}>
             <Route element={<ClinicProvider />}>
             <Route path="invoices/:invoiceId/print" element={<InvoicePrintPage />} />
@@ -54,6 +58,8 @@ function App() {
               <Route path="invoices" element={<InvoicesPage />} />
               <Route path="invoices/:invoiceId" element={<InvoiceDetailPage />} />
               <Route path="queue" element={<QueuePage />} />
+              <Route path="calendar" element={<CalendarPage />} />
+              <Route path="insights" element={<InsightsPage />} />
               <Route path="assistant" element={<AssistantPage />} />
               <Route path="account/password" element={<ChangePasswordPage />} />
               <Route path="staff" element={<StaffPage />} />

@@ -79,7 +79,7 @@ frontend/
     config.ts   # env-driven config
 docker-compose.yml   # Postgres for local dev
 docker-compose.prod.yml  # production overlay: HTTPS (Caddy), nightly backups
-ops/                 # Caddyfile, backup.sh, restore-test.sh
+ops/                 # Caddyfile, backup.sh, offsite-backup.sh, restore-test.sh
 ```
 
 ## Roles
@@ -140,12 +140,12 @@ Measure it: `python -m scripts.eval_triage` (rules only) or `--llm` (full pipeli
 ## Production
 
 ```powershell
-# root .env: CLINIC_DOMAIN, a real POSTGRES_PASSWORD; backend/.env: JWT_SECRET_KEY,
+# root .env: CLINIC_DOMAIN, a real POSTGRES_PASSWORD, RESTIC_* off-site backup settings; backend/.env: JWT_SECRET_KEY,
 # BACKEND_CORS_ORIGINS=["https://<CLINIC_DOMAIN>"], CLINIC_TIMEZONE, and the real API keys
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
-Caddy serves HTTPS (automatic certificates) on 80/443; nothing else is published. A backup service writes a dump to `./backups` nightly and keeps 30 days. **Copy `./backups` off the machine**, and test restores:
+Caddy serves HTTPS (automatic certificates) on 80/443; nothing else is published. A backup service writes a dump to `./backups` nightly and keeps 30 days, and an `offsite` service uploads them every 6 hours, encrypted with restic, to the S3-compatible bucket in `RESTIC_REPOSITORY` (see `.env.example`). **Store `RESTIC_PASSWORD` outside the server** - without it the off-site copies cannot be decrypted. Check uploads with `docker logs vet-clinic-offsite`, and test restores:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --entrypoint sh backup /ops/restore-test.sh

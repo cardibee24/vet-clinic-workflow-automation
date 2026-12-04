@@ -1,10 +1,11 @@
-from datetime import date, datetime, timedelta
+import uuid
+from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.appointment import Appointment, AppointmentStatus
 from app.models.clinic import ClinicSettings
+from app.services.scheduling import day_availability
 
 
 def get_clinic_settings(db: Session) -> ClinicSettings:
@@ -24,36 +25,18 @@ def holiday_on(settings: ClinicSettings, day: date) -> str | None:
     return None
 
 
-def day_slots(db: Session, settings: ClinicSettings, day: date) -> tuple[str | None, list[tuple[datetime, bool]]]:
+def day_slots(
+    db: Session,
+    settings: ClinicSettings,
+    day: date,
+    minutes: int | None = None,
+    staff_id: uuid.UUID | None = None,
+    room_id: uuid.UUID | None = None,
+) -> tuple[str | None, list[tuple[datetime, bool]]]:
     """(closed_reason, [(slot_start, taken)]) for one clinic-local day.
 
     Slot starts are naive clinic-local wall-clock times - the same form the schedule
-    form submits and `Appointment.scheduled_at` stores."""
-    if day.weekday() not in (settings.open_weekdays or []):
-        return "Closed on this weekday", []
-    label = holiday_on(settings, day)
-    if label is not None:
-        return f"Closed: {label}", []
-
-    step = timedelta(minutes=settings.slot_minutes)
-    start = datetime.combine(day, settings.open_time)
-    end = datetime.combine(day, settings.close_time)
-    slots: list[datetime] = []
-    cursor = start
-    while cursor + step <= end:
-        slots.append(cursor)
-        cursor += step
-
-    if not slots:
-        return None, []
-    window_start, window_end = slots[0], slots[-1] + step
-    booked = db.execute(
-        select(Appointment.scheduled_at).where(
-            Appointment.scheduled_at >= window_start,
-            Appointment.scheduled_at < window_end,
-            Appointment.status.notin_([AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW]),
-        )
-    ).scalars().all()
-
-    return None, [(start, any(start <= b < start + step for b in booked)) for start in slots]
-
+    form submits and `Appointment.scheduled_at` stores. `minutes` is the visit length
+    (default: one slot); `staff_id` / `room_id` narrow the check to one vet or room,
+    otherwise a slot is open when some vet and some room are free."""
+    return day_availability(db, settings, day, minutes or settings.slot_minutes, staff_id, room_id)

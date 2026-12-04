@@ -1,7 +1,10 @@
+import uuid
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.models.appointment import AppointmentReason
 
 
 class Holiday(BaseModel):
@@ -30,6 +33,10 @@ class ClinicSettingsOut(BaseModel):
     default_reminder_channel: str
     appointment_reminder_hours: int
     vaccination_reminder_days: int
+    visit_durations: dict[str, int]  # effective minutes per reason (clinic overrides over built-in defaults)
+    online_booking_enabled: bool
+    booking_min_notice_hours: int
+    booking_horizon_days: int
 
 
 class ClinicSettingsUpdate(BaseModel):
@@ -52,6 +59,23 @@ class ClinicSettingsUpdate(BaseModel):
     default_reminder_channel: str | None = None
     appointment_reminder_hours: int | None = Field(default=None, ge=1, le=24 * 14)
     vaccination_reminder_days: int | None = Field(default=None, ge=1, le=90)
+    visit_durations: dict[str, int] | None = None
+    online_booking_enabled: bool | None = None
+    booking_min_notice_hours: int | None = Field(default=None, ge=0, le=24 * 14)
+    booking_horizon_days: int | None = Field(default=None, ge=1, le=365)
+
+    @field_validator("visit_durations")
+    @classmethod
+    def _durations(cls, value: dict[str, int] | None) -> dict[str, int] | None:
+        if value is None:
+            return value
+        valid = {r.value for r in AppointmentReason}
+        for reason, minutes in value.items():
+            if reason not in valid:
+                raise ValueError(f"unknown visit type {reason!r}")
+            if not 5 <= minutes <= 480:
+                raise ValueError("visit durations must be between 5 and 480 minutes")
+        return value
 
     @field_validator("currency")
     @classmethod
@@ -106,4 +130,5 @@ class Availability(BaseModel):
     day: date
     closed_reason: str | None
     slot_minutes: int
+    duration_minutes: int  # the visit length the slots were checked for
     slots: list[Slot]

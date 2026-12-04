@@ -5,6 +5,12 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
+		# Only this site's own scripts may run, so an injected <script> or inline
+		# handler cannot read the login token from localStorage or send it anywhere
+		# (connect-src limits fetch/XHR to this origin). Inline style attributes stay
+		# allowed: React and the QR code component set them.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 	# Caddy replaces any client-supplied X-Forwarded-For, so the backend's per-IP
 	# rate limiting sees the real client address.
