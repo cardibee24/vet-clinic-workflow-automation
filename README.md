@@ -2,6 +2,16 @@
 
 A single-clinic app for vet clinic workflow automation (scheduling, records, billing).
 
+## Screenshots
+
+| Dashboard | Appointments |
+| --- | --- |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Appointments](docs/screenshots/appointments.png) |
+
+| Waiting-room queue | Billing |
+| --- | --- |
+| ![Queue](docs/screenshots/queue.png) | ![Billing](docs/screenshots/billing.png) |
+
 ## Stack
 
 - Backend: Python 3.13 + FastAPI, SQLAlchemy 2.0 + Alembic, PostgreSQL
